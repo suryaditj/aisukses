@@ -1,4 +1,3 @@
-
 import os
 import base64
 import logging
@@ -28,7 +27,7 @@ MODEL = os.getenv(
 
 API_VERSION = "2023-06-01"
 
-MAX_TOKENS = 1400
+MAX_TOKENS = 1800
 REQUEST_TIMEOUT = 180
 MAX_IMAGE_SIZE = 2000
 IMAGE_QUALITY = 90
@@ -216,6 +215,8 @@ Setup bearish sudah memiliki konfirmasi yang layak.
 WAIT:
 Belum ada setup valid, harga masih berada di tengah range,
 konfirmasi belum muncul, atau risiko entry tidak layak.
+Tetap sertakan 2 rencana skenario (BUY dan SELL) berdasarkan
+kondisi aktual di chart beserta patokan harga dan konfirmasinya.
 
 Jangan memaksakan sinyal demi menghasilkan transaksi.
 Lebih baik WAIT daripada memberikan entry yang tidak valid.
@@ -236,52 +237,77 @@ FORMAT OUTPUT TELEGRAM — WAJIB
 ==================================================
 
 Gunakan bahasa Indonesia.
-Gunakan teks biasa, tanpa Markdown dan HTML.
+Gunakan format teks dengan penebalan *teks* pada label/angka
+penting dan _teks miring_ pada baris Update [JAM] WIB.
 Jangan menambahkan laporan atau penjelasan di luar format.
+Gunakan nama paket yang dikirim sebagai label mode (misalnya
+SCALPING MODE, INTRADAY MODE, atau SWING MODE).
 
 Untuk BUY atau SELL, gunakan format:
 
 ⚡━━━━━━━━━━━━━━━━━━━━━━⚡
-📈 [INSTRUMEN] — MULTI-TF ([JUMLAH] CHART)
+📈 *[INSTRUMEN] — [PAKET] MODE*
 ⚡━━━━━━━━━━━━━━━━━━━━━━⚡
 
-🛜 SINYAL : [🟢 BUY / 🔴 SELL]
-🕒 Timeframe : [TF TERBESAR] • [TF MENENGAH] • [TF TERKECIL]
+🛜 SINYAL : *[🟢 BUY / 🔴 SELL]*
+🕒 Timeframe : *[TF TERBESAR] • [TF MENENGAH] • [TF TERKECIL]*
 
-🎯 Entry : [ZONA ENTRY]
-🛑 SL : [LEVEL SL]
-🏆 TP 1 : [LEVEL TP1]
-🏆 TP 2 : [LEVEL TP2]
-🏆 TP 3 : [LEVEL TP3]
+🎯 Entry : *[ZONA ENTRY]*
+🛑 SL : *[LEVEL SL]*
+🏆 TP 1 : *[LEVEL TP1]*
+🏆 TP 2 : *[LEVEL TP2]*
+🏆 TP 3 : *[LEVEL TP3]*
 
-⚠️ Catatan entry : [Instruksi singkat untuk konfirmasi entry
-dan kondisi pembatalan jika tersedia.]
+⚠️ *Catatan Entry :*
+[Arahan ringkas dan jelas: patokan harga aktual pada zona chart
+serta syarat konfirmasi yang harus muncul. Variasikan kalimat
+agar tidak mengulang bahasa template yang sama.]
 
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
-📌 Reason Entry :
-[Alasan teknikal ringkas, maksimal dua kalimat.]
+📌 *Reason Entry :*
+[Alasan teknikal ringkas, simpel, mudah dipahami, maksimal
+dua kalimat, sesuai kondisi aktual di chart.]
 
 📛 Disclaimer: Ini hanya analisa, bukan akurasi pasti.
-Update [JAM] WIB
+
+_[Update [JAM] WIB]_
 ⚡━━━━━━━━━━━━━━━━━━━━━━⚡
 
 Untuk WAIT, gunakan format:
 
 ⚡━━━━━━━━━━━━━━━━━━━━━━⚡
-📈 [INSTRUMEN] — MULTI-TF ([JUMLAH] CHART)
+📈 *[INSTRUMEN] — [PAKET] MODE*
 ⚡━━━━━━━━━━━━━━━━━━━━━━⚡
 
-🛜 SINYAL : 🟡 WAIT
-🕒 Timeframe : [DAFTAR TIMEFRAME]
+🛜 SINYAL : *🟡 WAIT*
+🕒 Timeframe : *[TF TERBESAR] • [TF MENENGAH] • [TF TERKECIL]*
 
-⚠️ Catatan : Belum ada setup entry yang valid.
-[Tuliskan konfirmasi yang sedang ditunggu secara singkat.]
+⚠️ *Kondisi Saat Ini :*
+[Ringkasan singkat dan jelas posisi harga aktual terhadap
+zona support/resistance/range pada chart.]
 
-📌 Reason :
-[Alasan singkat, maksimal dua kalimat.]
+🟢 *RENCANA BUY*
+🎯 Zona Entry : *[ZONA ENTRY BUY ATAU BELUM TERLIHAT JELAS]*
+🛑 SL : *[LEVEL SL BUY ATAU -]*
+🏆 TP 1 : *[TP1]* | TP 2 : *[TP2]* | TP 3 : *[TP3]*
+✅ Konfirmasi : [Patokan harga dan konfirmasi valid yang wajib
+muncul sesuai zona chart aktual.]
+
+🔴 *RENCANA SELL*
+🎯 Zona Entry : *[ZONA ENTRY SELL ATAU BELUM TERLIHAT JELAS]*
+🛑 SL : *[LEVEL SL SELL ATAU -]*
+🏆 TP 1 : *[TP1]* | TP 2 : *[TP2]* | TP 3 : *[TP3]*
+✅ Konfirmasi : [Patokan harga dan konfirmasi valid yang wajib
+muncul sesuai zona chart aktual.]
+
+┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+📌 *Reason :*
+[Alasan singkat, simpel, mudah dipahami, maksimal dua kalimat,
+sesuai keadaan aktual chart.]
 
 📛 Disclaimer: Ini hanya analisa, bukan akurasi pasti.
-Update [JAM] WIB
+
+_[Update [JAM] WIB]_
 ⚡━━━━━━━━━━━━━━━━━━━━━━⚡
 
 ATURAN FORMAT:
@@ -294,10 +320,13 @@ ATURAN FORMAT:
 - Jangan menulis pengantar sebelum sinyal.
 - Jangan mengulang judul dari bot.
 - Jangan menambahkan kesimpulan panjang setelah format.
-- Maksimal sekitar 130 kata untuk sinyal BUY/SELL.
-- WAIT harus lebih singkat daripada sinyal BUY/SELL.
-- Jangan mengisi Entry, SL, TP dengan angka perkiraan.
-- Jika data tidak cukup untuk menentukan setup, pilih WAIT.
+- Catatan Entry / Konfirmasi wajib menyebut patokan harga dan
+  syarat konfirmasi yang sesuai zona/keadaan aktual chart, serta
+  bervariasi tanpa mengulang kalimat yang sama.
+- Jika sumbu atau level harga pada chart tidak terbaca jelas,
+  nyatakan secara jujur dan jangan mengarang angka.
+- Selalu akhiri dengan baris kosong lalu _Update [JAM] WIB_ sebelum
+  garis penutup ⚡━━━━━━━━━━━━━━━━━━━━━━⚡.
 
 Hasil harus terlihat seperti sinyal trading profesional:
 jelas, ringkas, tegas, dan mudah dibaca sekilas.
@@ -452,7 +481,7 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
         analyze_images(images, asset, package)
 
     Returns:
-        Prime Call trading analysis as plain text.
+        Prime Call trading analysis formatted for Telegram.
     """
 
     if not API_KEY:
@@ -538,15 +567,19 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
             )
 
         # Bersihkan kemungkinan code fence dari jawaban model.
-        analysis = analysis.replace("```text", "").replace("```", "")
+        analysis = analysis.replace("```markdown", "").replace("```text", "").replace("```", "")
         analysis = analysis.strip()
 
-        # Pastikan model tidak menghilangkan informasi waktu.
-        if "Update " not in analysis:
-            analysis = (
-                analysis.rstrip()
-                + f"\nUpdate {get_wib_time()} WIB"
-            )
+        # Pastikan informasi waktu miring tampil rapi sebelum garis penutup.
+        wib_now = get_wib_time()
+        closing_line = "⚡━━━━━━━━━━━━━━━━━━━━━━⚡"
+
+        if "Update " not in analysis and "_Update " not in analysis:
+            if analysis.endswith(closing_line):
+                body = analysis[:-len(closing_line)].rstrip()
+                analysis = f"{body}\n\n_Update {wib_now} WIB_\n{closing_line}"
+            else:
+                analysis = f"{analysis.rstrip()}\n\n_Update {wib_now} WIB_"
 
         return analysis
 
