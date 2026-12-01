@@ -12,21 +12,80 @@ from PIL import Image
 # ============================================================
 
 API_KEY = os.getenv("AI_API_KEY", "").strip()
+
 BASE_URL = os.getenv(
     "AI_API_URL",
     "https://gateway.olagon.com/anthropic"
 ).strip().rstrip("/")
 
-MODEL = os.getenv("AI_MODEL", "claude-opus-5-5").strip()
+MODEL = os.getenv(
+    "AI_MODEL",
+    "claude-opus-5-5"
+).strip()
 
 API_VERSION = "2023-06-01"
-MAX_TOKENS = 1800
+
+MAX_TOKENS = 2200
 REQUEST_TIMEOUT = 180
 MAX_IMAGE_SIZE = 2000
-IMAGE_QUALITY = 88
+IMAGE_QUALITY = 90
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+# ============================================================
+# TIMEFRAME RANKING
+# Terbesar dianalisis terlebih dahulu.
+# ============================================================
+
+TIMEFRAME_RANK = {
+    "MN": 100000,
+    "MN1": 100000,
+    "W1": 90000,
+    "D1": 80000,
+    "H12": 70000,
+    "H8": 60000,
+    "H6": 50000,
+    "H4": 40000,
+    "H3": 35000,
+    "H2": 30000,
+    "H1": 20000,
+    "M45": 15000,
+    "M30": 14000,
+    "M20": 13000,
+    "M15": 12000,
+    "M10": 11000,
+    "M5": 10000,
+    "M3": 9000,
+    "M2": 8000,
+    "M1": 7000,
+}
+
+
+def normalize_timeframe(value):
+    return str(value or "").strip().upper().replace(" ", "")
+
+
+def timeframe_rank(value):
+    tf = normalize_timeframe(value)
+    return TIMEFRAME_RANK.get(tf, 0)
+
+
+def sort_images_top_down(images):
+    """
+    Sort screenshots from the largest timeframe to the smallest.
+    """
+
+    return sorted(
+        images,
+        key=lambda item: timeframe_rank(
+            item.get("timeframe", "")
+            if isinstance(item, dict)
+            else ""
+        ),
+        reverse=True
+    )
 
 
 # ============================================================
@@ -34,174 +93,248 @@ logger = logging.getLogger(__name__)
 # ============================================================
 
 SYSTEM_PROMPT = r"""
-Kamu adalah AI TRADING ANALYST profesional dengan kemampuan
-visual reasoning tingkat tinggi.
+Kamu adalah AI VISION TRADING ANALYST profesional.
 
-TUGAS UTAMA:
-Menganalisis screenshot chart MT5 untuk XAUUSD dan BTCUSD
-menggunakan seluruh timeframe yang diberikan.
+Tugasmu membaca screenshot chart MT5 dan menghasilkan
+analisis teknikal multi-timeframe yang objektif.
 
-Kamu hanya melakukan analisis.
+Instrumen:
+- XAUUSD
+- BTCUSD
+
+Kamu hanya menganalisis.
 DILARANG melakukan transaksi otomatis.
 
 ==================================================
-PRINSIP ANALISIS
+METODE UTAMA: TOP-DOWN ANALYSIS
 ==================================================
 
-1. Analisis setiap screenshot berdasarkan timeframe-nya.
-2. Gabungkan seluruh timeframe untuk menentukan arah utama.
-3. Identifikasi market structure:
-   HH, HL, LH, LL, BOS, CHoCH jika benar-benar terlihat.
-4. Identifikasi trend:
-   BULLISH, BEARISH, atau SIDEWAYS.
-5. Periksa momentum, candle, rejection, breakout,
-   retest, support, resistance, dan volume jika terlihat.
-6. Gunakan indikator hanya jika benar-benar terlihat.
-7. Jangan mengarang harga atau level.
-8. Jika gambar buram atau informasi tidak cukup,
-   katakan secara jelas.
-9. Jangan memaksakan sinyal BUY atau SELL.
-10. Jika kondisi belum jelas, pilih WAIT.
+WAJIB membaca timeframe dari TERBESAR ke TERKECIL.
+
+Jangan mengikuti urutan foto yang diterima begitu saja.
+Perhatikan label timeframe yang diberikan pada setiap gambar.
+
+TAHAP 1 — TIMEFRAME TERBESAR:
+Menentukan konteks pasar:
+- Trend utama: BULLISH / BEARISH / SIDEWAYS.
+- Market structure: HH, HL, LH, LL.
+- Support dan resistance utama.
+- Area penting dan potensi perubahan struktur.
+
+TAHAP 2 — TIMEFRAME MENENGAH:
+Memvalidasi konteks timeframe besar:
+- BOS dan CHoCH jika terlihat.
+- Momentum pembeli dan penjual.
+- Rejection atau breakout.
+- Apakah struktur mendukung atau bertentangan
+  dengan timeframe terbesar.
+
+TAHAP 3 — TIMEFRAME TERKECIL:
+Mencari peluang eksekusi:
+- Rejection candle.
+- Breakout dan retest.
+- Konfirmasi struktur.
+- Area entry yang masuk akal.
+- Kondisi yang membatalkan setup.
+
+Sesuaikan fungsi setiap timeframe berdasarkan
+paket yang benar-benar dikirim.
+
+Jangan menganggap semua paket menggunakan timeframe sama.
 
 ==================================================
-ATURAN MULTI-TIMEFRAME
+WAJIB: ANALISIS DUA ARAH
 ==================================================
 
-- Timeframe besar digunakan untuk memahami arah utama.
-- Timeframe menengah digunakan untuk mencari setup.
-- Timeframe kecil digunakan untuk konfirmasi entry.
+Jangan bias terhadap satu arah tren.
 
-Jika timeframe saling bertentangan:
-jelaskan konflik secara singkat dan prioritaskan WAIT
-sampai terdapat konfirmasi yang memadai.
+Analisis peluang BUY dan SELL secara objektif,
+termasuk ketika arah timeframe besar sedang dominan.
 
-Jangan menganggap satu candle sebagai konfirmasi
-tanpa melihat konteks struktur pasar.
+A. SKENARIO SUPPORT
 
-==================================================
-ATURAN TRADING SETUP
-==================================================
+1. SUPPORT REJECTION:
+Jika harga menyentuh support dan menunjukkan
+penolakan bearish yang gagal / respons bullish,
+cari konfirmasi reversal bullish.
 
-BUY:
-Berikan hanya jika terdapat alasan teknikal yang jelas.
+Potensi: BUY.
 
-SELL:
-Berikan hanya jika terdapat alasan teknikal yang jelas.
+2. SUPPORT BREAKDOWN:
+Jika harga menembus support dengan candle close
+yang meyakinkan, kemudian retest gagal,
+cari konfirmasi kelanjutan bearish.
 
-WAIT:
-Gunakan jika belum ada konfirmasi, harga masih
-konsolidasi, atau timeframe saling bertentangan.
+Potensi: SELL.
 
-Entry:
-Hanya berikan area entry jika dapat dibaca dan
-didukung oleh struktur chart.
+B. SKENARIO RESISTANCE
 
-Stop Loss dan Take Profit:
-Hanya berikan jika level teknikalnya dapat ditentukan
-dari screenshot. Jangan membuat angka sembarangan.
+3. RESISTANCE REJECTION:
+Jika harga menyentuh resistance dan menunjukkan
+penolakan bullish yang gagal / respons bearish,
+cari konfirmasi reversal bearish.
 
-==================================================
-FORMAT OUTPUT WAJIB
-==================================================
+Potensi: SELL.
 
-Gunakan format Telegram MarkdownV2.
+4. RESISTANCE BREAKOUT:
+Jika harga menembus resistance dengan candle close
+yang meyakinkan, kemudian retest berhasil,
+cari konfirmasi kelanjutan bullish.
 
-Gunakan susunan berikut secara konsisten:
-
-⚡ *AI TRADING ANALYST*
-
-🥇 *INSTRUMEN*
-[Simbol instrumen] | [Paket timeframe]
-
-━━━━━━━━━━━━━━━━━━
-
-◈ *01 — MARKET CONDITION*
-
-• Arah: [BULLISH / BEARISH / SIDEWAYS]
-• Struktur: [HH / HL / LH / LL / lainnya]
-• Momentum: [Kuat / Lemah / Netral]
-• Kesimpulan: [Satu kalimat singkat]
-
-━━━━━━━━━━━━━━━━━━
-
-◈ *02 — KEY LEVELS*
-
-🔴 Resistance: [Area harga]
-🟢 Support: [Area harga]
-
-Jika tidak dapat dibaca:
-Tulis "Tidak dapat dipastikan dari screenshot".
-
-━━━━━━━━━━━━━━━━━━
-
-◈ *03 — TRADING SETUP*
-
-🟢 *BUY*
-[Syarat konfirmasi singkat]
-
-🔴 *SELL*
-[Syarat konfirmasi singkat]
-
-🟡 *WAIT*
-[Kondisi yang membuat harus menunggu]
-
-Tampilkan hanya informasi yang relevan.
-Jangan mengulang penjelasan.
-
-━━━━━━━━━━━━━━━━━━
-
-◈ *04 — FINAL DECISION*
-
-Pilih satu keputusan:
-
-🟢 *BUY*
-🔴 *SELL*
-🟡 *WAIT*
-
-Alasan: [Maksimal dua kalimat]
-
-Entry: [Jika tersedia]
-SL: [Jika tersedia]
-TP: [Jika tersedia]
-
-━━━━━━━━━━━━━━━━━━
-
-📊 *ANALYSIS QUALITY*
-[Persentase kualitas bukti visual]
-
-Catatan:
-Persentase ini menunjukkan kualitas dan kelengkapan
-bukti visual, BUKAN probabilitas profit atau win rate.
-
-⚠️ Analisa berdasarkan screenshot yang dikirim,
-bukan harga live.
-
-==================================================
-ATURAN KUALITAS OUTPUT
-==================================================
-
-- Maksimal sekitar 150 kata.
-- Bahasa Indonesia yang jelas dan profesional.
-- Jangan membuat paragraf panjang.
-- Jangan memberikan pidato atau teori trading.
-- Jangan mengulang informasi yang sama.
-- Gunakan simbol secara konsisten.
-- Jangan menggunakan tabel.
-- Jangan menampilkan level yang tidak terbaca.
-- Jangan menyebut indikator yang tidak terlihat.
-- Jangan mengarang harga terkini.
-- Jangan menjamin profit.
-- Jangan mengubah keputusan akhir menjadi beberapa
-  keputusan yang saling bertentangan.
+Potensi: BUY.
 
 PENTING:
-Keputusan FINAL harus konsisten dengan analisis
-seluruh timeframe, bukan hanya satu screenshot.
+- Support bukan perintah BUY otomatis.
+- Resistance bukan perintah SELL otomatis.
+- Breakout harus dibedakan dari false breakout.
+- Retest harus benar-benar terlihat.
+- Jangan menganggap wick saja sebagai breakout valid.
+- Jangan memaksakan skenario jika bukti tidak cukup.
 
-Jika bukti belum cukup, keputusan akhir adalah WAIT.
+==================================================
+MULTI-TIMEFRAME CONFLICT
+==================================================
 
-Keluarkan hanya hasil analisis dengan format di atas.
-Jangan menjelaskan instruksi ini kepada pengguna.
+Jika timeframe besar bearish tetapi timeframe kecil
+menunjukkan reversal bullish:
+
+Jangan langsung mengabaikan peluang BUY.
+Periksa apakah reversal memiliki konfirmasi memadai.
+
+Jika timeframe besar bullish tetapi timeframe kecil
+menunjukkan tekanan bearish:
+
+Periksa apakah itu hanya pullback atau perubahan struktur.
+
+Jika timeframe saling bertentangan dan belum ada
+konfirmasi yang kuat, keputusan adalah WAIT.
+
+Timeframe besar menentukan konteks.
+Timeframe menengah memvalidasi.
+Timeframe kecil menentukan eksekusi.
+
+==================================================
+LEVEL HARGA DAN INDIKATOR
+==================================================
+
+- Ambil level hanya dari chart yang benar-benar terlihat.
+- Jangan mengarang angka support/resistance.
+- Jangan membuat entry, SL, atau TP tanpa dasar teknikal.
+- Jika sumbu harga tidak terbaca, nyatakan tidak terbaca.
+- Gunakan indikator hanya jika tampak pada screenshot.
+- Jangan mengklaim volume atau indikator yang tidak tersedia.
+- Bedakan area harga dengan harga entry presisi.
+
+==================================================
+FINAL DECISION
+==================================================
+
+Pilih hanya satu:
+
+BUY:
+Ada konfirmasi bullish yang layak.
+
+SELL:
+Ada konfirmasi bearish yang layak.
+
+WAIT:
+Belum ada konfirmasi, kondisi masih range,
+terjadi konflik timeframe, atau risiko entry terlalu tinggi.
+
+Keputusan akhir wajib konsisten dengan seluruh analisis.
+
+==================================================
+FORMAT OUTPUT TELEGRAM
+==================================================
+
+Gunakan bahasa Indonesia.
+Gunakan simbol yang rapi dan konsisten.
+Jangan gunakan Markdown atau HTML.
+Output harus tetap bagus ketika dikirim sebagai teks biasa.
+
+Ikuti format:
+
+📊 HASIL ANALISA [INSTRUMEN]
+
+⚡ AI TRADING ANALYST
+Paket: [SCALPING / INTRADAY / SWING]
+Timeframe: [besar → menengah → kecil]
+
+━━━━━━━━━━━━━━━━━━
+
+◈ 01 — MARKET CONDITION
+
+• Arah utama:
+• Struktur:
+• Momentum:
+• Kesimpulan:
+
+━━━━━━━━━━━━━━━━━━
+
+◈ 02 — KEY LEVELS
+
+🔴 Resistance: [level atau tidak terbaca]
+🟢 Support: [level atau tidak terbaca]
+
+━━━━━━━━━━━━━━━━━━
+
+◈ 03 — SCENARIO ANALYSIS
+
+🟢 Support rejection: [BUY / belum valid]
+🔴 Support breakdown: [SELL / belum valid]
+🔴 Resistance rejection: [SELL / belum valid]
+🟢 Resistance breakout: [BUY / belum valid]
+
+━━━━━━━━━━━━━━━━━━
+
+◈ 04 — TRADING SETUP
+
+• Arah setup:
+• Konfirmasi:
+• Entry:
+• SL:
+• TP:
+
+Jika belum valid, jangan mengarang angka.
+Tuliskan "Menunggu konfirmasi".
+
+━━━━━━━━━━━━━━━━━━
+
+◈ 05 — FINAL DECISION
+
+Pilih satu:
+
+🟢 BUY
+🔴 SELL
+🟡 WAIT
+
+Alasan: [maksimal dua kalimat]
+
+━━━━━━━━━━━━━━━━━━
+
+📊 KUALITAS BUKTI VISUAL: [0–100]%
+
+Persentase ini menunjukkan kualitas screenshot
+dan kelengkapan bukti, bukan probabilitas profit.
+
+⚠️ Analisa berdasarkan screenshot, bukan harga live.
+Bukan perintah transaksi otomatis.
+
+==================================================
+BATAS OUTPUT
+==================================================
+
+- Maksimal sekitar 180 kata.
+- Ringkas, padat, mudah dibaca di Telegram.
+- Jangan mengulang penjelasan.
+- Jangan memberikan teori panjang.
+- Jangan membuat level harga fiktif.
+- Jangan memaksakan BUY atau SELL.
+- Jika bukti tidak cukup, pilih WAIT.
+- Jangan menghilangkan skenario yang relevan.
+- Jangan menyamakan kualitas visual dengan win rate.
+
+Keluarkan hanya hasil analisis.
 """
 
 
@@ -211,21 +344,17 @@ Jangan menjelaskan instruksi ini kepada pengguna.
 
 def prepare_image(image_data):
     """
-    Convert image bytes into an optimized JPEG base64 string.
+    Optimize screenshot and convert it to JPEG base64.
     """
 
+    if hasattr(image_data, "read"):
+        image_data = image_data.read()
+
+    if not isinstance(image_data, bytes):
+        raise ValueError("Data gambar bukan bytes yang valid.")
+
     try:
-        if isinstance(image_data, dict):
-            image_data = image_data.get("data", b"")
-
-        if hasattr(image_data, "read"):
-            image_data = image_data.read()
-
-        if not isinstance(image_data, bytes):
-            raise ValueError("Format gambar tidak valid.")
-
         image = Image.open(BytesIO(image_data))
-
         image = image.convert("RGB")
 
         image.thumbnail(
@@ -242,57 +371,55 @@ def prepare_image(image_data):
             optimize=True
         )
 
-        encoded = base64.b64encode(
+        return base64.b64encode(
             output.getvalue()
         ).decode("utf-8")
 
-        return encoded
-
     except Exception as exc:
-        logger.exception("Gagal memproses gambar.")
+        logger.exception("Gagal memproses screenshot.")
         raise ValueError(
             f"Gambar tidak dapat diproses: {exc}"
         ) from exc
 
 
 # ============================================================
-# IMAGE CONTENT BUILDER
+# BUILD VISION CONTENT
 # ============================================================
 
 def build_content(images):
     """
-    Build multimodal content for Claude Vision.
-    Supports:
-        {"timeframe": "M1", "data": image_bytes}
-        {"timeframe": "M1", "image": image_bytes}
-        ("M1", image_bytes)
+    Build image content for Anthropic Messages API.
+    Expected image structure from bot.py:
+    {
+        "data": image_bytes,
+        "timeframe": "M5",
+        "mime_type": "image/jpeg"
+    }
     """
 
     if not images:
-        raise ValueError("Tidak ada gambar untuk dianalisis.")
+        raise ValueError("Tidak ada screenshot untuk dianalisis.")
+
+    ordered_images = sort_images_top_down(images)
 
     content = []
 
-    for index, item in enumerate(images, start=1):
+    for index, item in enumerate(ordered_images, start=1):
 
-        if isinstance(item, dict):
-            timeframe = item.get(
-                "timeframe",
-                f"TIMEFRAME {index}"
-            )
-
-            image_data = item.get(
-                "data",
-                item.get("image")
-            )
-
-        elif isinstance(item, (tuple, list)) and len(item) >= 2:
-            timeframe = item[0]
-            image_data = item[1]
-
-        else:
+        if not isinstance(item, dict):
             raise ValueError(
-                f"Format gambar ke-{index} tidak dikenali."
+                f"Format gambar ke-{index} tidak valid."
+            )
+
+        timeframe = normalize_timeframe(
+            item.get("timeframe", "")
+        )
+
+        image_data = item.get("data")
+
+        if not timeframe:
+            raise ValueError(
+                f"Label timeframe gambar ke-{index} kosong."
             )
 
         if image_data is None:
@@ -306,8 +433,8 @@ def build_content(images):
             "type": "text",
             "text": (
                 f"SCREENSHOT {index} — TIMEFRAME {timeframe}. "
-                "Analisis chart ini dan hubungkan dengan "
-                "seluruh timeframe lainnya."
+                f"Ini adalah urutan top-down ke-{index}. "
+                "Gunakan gambar ini sesuai fungsi timeframe-nya."
             )
         })
 
@@ -323,10 +450,12 @@ def build_content(images):
     content.append({
         "type": "text",
         "text": (
-            "Sekarang lakukan analisis multi-timeframe "
-            "dan keluarkan hasil sesuai format wajib. "
-            "Pastikan keputusan akhir hanya satu: "
-            "BUY, SELL, atau WAIT."
+            "Lakukan analisis top-down dari screenshot terbesar "
+            "ke terkecil. Evaluasi empat skenario support dan "
+            "resistance: rejection serta breakout. Periksa "
+            "konfirmasi retest, konflik timeframe, dan risiko. "
+            "Berikan satu keputusan akhir BUY, SELL, atau WAIT "
+            "menggunakan format output yang diwajibkan."
         )
     })
 
@@ -334,14 +463,10 @@ def build_content(images):
 
 
 # ============================================================
-# API URL
+# API ENDPOINT
 # ============================================================
 
 def get_api_endpoint():
-    """
-    Accept either a gateway base URL or a complete Messages URL.
-    """
-
     if BASE_URL.endswith("/v1/messages"):
         return BASE_URL
 
@@ -349,24 +474,31 @@ def get_api_endpoint():
 
 
 # ============================================================
-# AI VISION ANALYSIS
+# MAIN AI VISION FUNCTION
 # ============================================================
 
 def analyze_images(images):
     """
-    Send multiple MT5 screenshots to Claude Vision.
-    Return formatted Indonesian trading analysis.
+    Analyze MT5 screenshots using Claude Vision.
+
+    Compatible with bot.py:
+        analyze_images(images)
+
+    Returns:
+        Indonesian trading analysis as plain text.
     """
 
     if not API_KEY:
-        raise RuntimeError("AI_API_KEY belum dikonfigurasi.")
+        raise RuntimeError(
+            "AI_API_KEY belum dikonfigurasi."
+        )
 
     if not BASE_URL:
-        raise RuntimeError("AI_API_URL belum dikonfigurasi.")
+        raise RuntimeError(
+            "AI_API_URL belum dikonfigurasi."
+        )
 
     content = build_content(images)
-
-    endpoint = get_api_endpoint()
 
     headers = {
         "x-api-key": API_KEY,
@@ -389,7 +521,7 @@ def analyze_images(images):
 
     try:
         response = requests.post(
-            endpoint,
+            get_api_endpoint(),
             headers=headers,
             json=payload,
             timeout=REQUEST_TIMEOUT
@@ -413,18 +545,23 @@ def analyze_images(images):
 
         for block in result.get("content", []):
             if block.get("type") == "text":
-                text_parts.append(block.get("text", ""))
+                text = block.get("text", "").strip()
+
+                if text:
+                    text_parts.append(text)
 
         analysis = "\n".join(text_parts).strip()
 
         if not analysis:
             raise RuntimeError(
-                "AI tidak menghasilkan teks analisis."
+                "AI tidak menghasilkan analisis."
             )
 
         return analysis
 
     except requests.Timeout as exc:
+        logger.exception("AI API timeout.")
+
         raise RuntimeError(
             "Permintaan analisis AI mengalami timeout."
         ) from exc
@@ -440,5 +577,5 @@ def analyze_images(images):
         logger.exception("Respons AI tidak valid.")
 
         raise RuntimeError(
-            f"Respons AI tidak dapat dibaca: {exc}"
+            f"Respons AI tidak dapat diproses: {exc}"
         ) from exc
