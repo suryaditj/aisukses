@@ -1,8 +1,12 @@
 {
   "7565078792": {
     "asset": "XAUUSD",
-    "package": null,
-    "timeframes": null,
+    "package": "INTRADAY",
+    "timeframes": [
+      "M5",
+      "M15",
+      "H1"
+    ],
     "images": []
   }
 }
