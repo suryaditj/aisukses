@@ -43,11 +43,8 @@ PACKAGES = {
     "SWING": ["M15", "H1", "H4"],
 }
 
-# Bot berjalan sekitar 5 jam 45 menit.
-# Workflow GitHub Actions memiliki batas 350 menit.
 RUN_SECONDS = 20700
 
-# Mengantre penyimpanan agar tidak saling menimpa.
 SAVE_LOCK = asyncio.Lock()
 
 
@@ -56,14 +53,7 @@ SAVE_LOCK = asyncio.Lock()
 # =========================================================
 
 async def save_user(context, user_id):
-    """
-    Simpan sesi pengguna ke GitHub.
-    Membaca data terbaru terlebih dahulu agar sesi
-    pengguna lain tidak tertimpa.
-    """
-
     async with SAVE_LOCK:
-
         sessions = await asyncio.to_thread(load_sessions)
 
         user_data = context.application.user_data[user_id]
@@ -84,12 +74,7 @@ async def save_user(context, user_id):
 
 
 async def delete_user_session(app, user_id):
-    """
-    Hapus sesi pengguna dari GitHub.
-    """
-
     async with SAVE_LOCK:
-
         sessions = await asyncio.to_thread(load_sessions)
 
         sessions.pop(str(user_id), None)
@@ -103,10 +88,6 @@ async def delete_user_session(app, user_id):
 
 
 async def persist_user(context, user_id, message):
-    """
-    Simpan sesi dan beri tahu pengguna jika penyimpanan gagal.
-    """
-
     try:
         await save_user(context, user_id)
         return True
@@ -195,7 +176,6 @@ async def start(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     user_id = update.effective_user.id
 
     context.user_data.clear()
@@ -230,7 +210,6 @@ async def buttons(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     query = update.callback_query
     await query.answer()
 
@@ -242,7 +221,6 @@ async def buttons(
     # -----------------------------------------------------
 
     if data.startswith("asset_"):
-
         asset = data.split("_", 1)[1]
 
         if asset not in ("XAUUSD", "BTCUSD"):
@@ -270,7 +248,6 @@ async def buttons(
     # -----------------------------------------------------
 
     elif data.startswith("pack_"):
-
         package = data.split("_", 1)[1]
 
         if package not in PACKAGES:
@@ -308,12 +285,10 @@ async def buttons(
     # -----------------------------------------------------
 
     elif data == "analyze":
-
         user_data = context.user_data
         images = user_data.get("images", [])
 
         if len(images) != 3:
-
             await query.message.reply_text(
                 "⚠️ Screenshot belum lengkap.\n"
                 "Kirim 3 screenshot terlebih dahulu."
@@ -321,31 +296,36 @@ async def buttons(
             return
 
         if user_data.get("analyzing"):
-
             await query.answer(
                 "Analisa sedang berjalan.",
                 show_alert=True
             )
             return
 
+        asset = user_data.get("asset")
+        package = user_data.get("package")
+
+        if asset not in ("XAUUSD", "BTCUSD") or package not in PACKAGES:
+            await query.message.reply_text(
+                "⚠️ Data sesi tidak lengkap. Ketik /start."
+            )
+            return
+
         user_data["analyzing"] = True
 
-        # Hilangkan tombol analisa agar tidak ditekan berulang.
         await query.edit_message_reply_markup(
             reply_markup=None
         )
 
-        await query.message.reply_text(
-            "⏳ AI Vision sedang membaca 3 screenshot...\n\n"
-            "Mohon tunggu sampai analisa selesai."
+        # Satu pesan proses yang nantinya diubah menjadi hasil.
+        status_message = await query.message.reply_text(
+            "⏳ AI Vision sedang membaca chart..."
         )
 
         try:
-
             image_data = []
 
             for item in images:
-
                 telegram_file = await context.bot.get_file(
                     item["file_id"]
                 )
@@ -362,29 +342,43 @@ async def buttons(
 
             result = await asyncio.to_thread(
                 analyze_images,
-                image_data
+                image_data,
+                asset,
+                package
             )
 
-            asset = user_data["asset"]
-            package = user_data["package"]
+            if not result or not result.strip():
+                raise RuntimeError(
+                    "AI tidak menghasilkan hasil analisis."
+                )
 
-            output = (
-                f"📊 HASIL ANALISA {asset}\n"
-                f"Paket: {package}\n\n"
-                f"{result}"
-            )
+            result = result.strip()
 
             # Telegram membatasi panjang pesan.
-            # Kirim sebagai beberapa pesan jika diperlukan.
-            chunks = [
-                output[i:i + 4000]
-                for i in range(0, len(output), 4000)
-            ]
+            # Jika hasil melebihi batas, kirim bagian pertama
+            # melalui edit pesan dan sisanya sebagai pesan lanjutan.
+            if len(result) <= 4000:
+                await status_message.edit_text(
+                    result,
+                    reply_markup=restart_keyboard()
+                )
 
-            for chunk in chunks:
+            else:
+                chunks = [
+                    result[i:i + 3900]
+                    for i in range(0, len(result), 3900)
+                ]
 
-                await query.message.reply_text(
-                    chunk
+                await status_message.edit_text(
+                    chunks[0]
+                )
+
+                for chunk in chunks[1:-1]:
+                    await status_message.reply_text(chunk)
+
+                await status_message.reply_text(
+                    chunks[-1],
+                    reply_markup=restart_keyboard()
                 )
 
             # Analisa berhasil: hapus sesi lama.
@@ -395,26 +389,23 @@ async def buttons(
 
             context.user_data.clear()
 
-            await query.message.reply_text(
-                "✅ Analisa selesai.\n\n"
-                "Kamu bisa memulai analisa berikutnya.",
-                reply_markup=restart_keyboard(),
-            )
-
         except Exception:
-
             logger.exception("Proses analisa gagal")
 
             context.user_data["analyzing"] = False
 
-            await query.message.reply_text(
-                "❌ ANALISA GAGAL\n\n"
-                "Sesi dan screenshot tetap disimpan "
-                "agar kamu bisa mencoba kembali.\n\n"
-                "Periksa koneksi API Gateway atau konfigurasi model."
-            )
+            try:
+                await status_message.edit_text(
+                    "❌ ANALISA GAGAL\n\n"
+                    "Sesi dan screenshot tetap disimpan "
+                    "agar kamu bisa mencoba kembali.\n\n"
+                    "Periksa koneksi API Gateway atau konfigurasi model."
+                )
+            except Exception:
+                logger.exception(
+                    "Gagal memperbarui pesan status."
+                )
 
-            # Kembalikan tombol analisa agar bisa dicoba lagi.
             await query.message.reply_text(
                 "Tekan tombol untuk mencoba kembali:",
                 reply_markup=analyze_keyboard(),
@@ -425,7 +416,6 @@ async def buttons(
     # -----------------------------------------------------
 
     elif data == "restart":
-
         context.user_data.clear()
 
         try:
@@ -435,7 +425,6 @@ async def buttons(
             )
 
         except Exception:
-
             logger.exception("Gagal membersihkan sesi")
 
             await query.message.reply_text(
@@ -459,12 +448,10 @@ async def receive_photo(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     user_id = update.effective_user.id
     user_data = context.user_data
 
     if "timeframes" not in user_data:
-
         await update.message.reply_text(
             "⚠️ Pilih instrumen dan paket timeframe terlebih dahulu.\n\n"
             "Ketik /start untuk memulai."
@@ -472,7 +459,6 @@ async def receive_photo(
         return
 
     if user_data.get("analyzing"):
-
         await update.message.reply_text(
             "Analisa sedang berjalan. Tunggu sampai selesai."
         )
@@ -482,7 +468,6 @@ async def receive_photo(
     timeframes = user_data["timeframes"]
 
     if len(images) >= 3:
-
         await update.message.reply_text(
             "Maksimal 3 screenshot.\n"
             "Tekan tombol MULAI ANALISA."
@@ -506,8 +491,6 @@ async def receive_photo(
     )
 
     if not saved:
-        # Batalkan foto terakhir jika gagal disimpan,
-        # agar pengguna tidak mengira foto sudah aman.
         images.pop()
 
         await update.message.reply_text(
@@ -517,7 +500,6 @@ async def receive_photo(
         return
 
     if len(images) < 3:
-
         await update.message.reply_text(
             f"✅ Screenshot {index + 1}/3 diterima.\n"
             f"Timeframe: {timeframe}\n\n"
@@ -525,7 +507,6 @@ async def receive_photo(
         )
 
     else:
-
         await update.message.reply_text(
             "✅ SEMUA SCREENSHOT DITERIMA!\n\n"
             f"Instrumen: {user_data['asset']}\n"
@@ -541,7 +522,6 @@ async def receive_photo(
 # =========================================================
 
 async def restore_sessions(app):
-
     sessions = await asyncio.to_thread(
         load_sessions
     )
@@ -551,9 +531,7 @@ async def restore_sessions(app):
     restored = 0
 
     for user_id, saved in sessions.items():
-
         try:
-
             uid = int(user_id)
 
             app.user_data[uid].update(saved)
@@ -564,7 +542,6 @@ async def restore_sessions(app):
             restored += 1
 
         except Exception:
-
             logger.exception(
                 "Gagal memulihkan sesi pengguna %s",
                 user_id
@@ -581,7 +558,6 @@ async def restore_sessions(app):
 # =========================================================
 
 async def main():
-
     token = os.environ["TELEGRAM_BOT_TOKEN"]
 
     app = (
@@ -590,12 +566,10 @@ async def main():
         .build()
     )
 
-    # Inisialisasi sebelum memulihkan sesi.
     await app.initialize()
 
     await restore_sessions(app)
 
-    # Register handlers.
     app.add_handler(
         CommandHandler("start", start)
     )
@@ -617,31 +591,19 @@ async def main():
         drop_pending_updates=False
     )
 
-    logger.info(
-        "AI Trading Analyst Bot started"
-    )
+    logger.info("AI Trading Analyst Bot started")
 
     try:
-
-        await asyncio.sleep(
-            RUN_SECONDS
-        )
+        await asyncio.sleep(RUN_SECONDS)
 
     finally:
-
-        logger.info(
-            "Bot preparing to stop"
-        )
+        logger.info("Bot preparing to stop")
 
         await app.updater.stop()
-
         await app.stop()
-
         await app.shutdown()
 
-        logger.info(
-            "Bot stopped successfully"
-        )
+        logger.info("Bot stopped successfully")
 
 
 # =========================================================
@@ -649,5 +611,4 @@ async def main():
 # =========================================================
 
 if __name__ == "__main__":
-
     asyncio.run(main())
