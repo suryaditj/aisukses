@@ -1,4 +1,3 @@
-
 import os
 import asyncio
 import logging
@@ -8,6 +7,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
 )
+from telegram.constants import ParseMode
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -49,6 +49,38 @@ SAVE_LOCK = asyncio.Lock()
 
 
 # =========================================================
+# MESSAGE CLEANUP HELPER
+# =========================================================
+
+async def safe_delete_message(context, chat_id, message_id):
+    if not chat_id or not message_id:
+        return
+
+    try:
+        await context.bot.delete_message(
+            chat_id=chat_id,
+            message_id=message_id,
+        )
+    except Exception:
+        logger.debug(
+            "Pesan %s di chat %s tidak dapat dihapus (mungkin sudah terhapus).",
+            message_id,
+            chat_id,
+        )
+
+
+async def clear_prompt_message(context, user_data):
+    prompt_chat_id = user_data.pop("prompt_chat_id", None)
+    prompt_message_id = user_data.pop("prompt_message_id", None)
+
+    await safe_delete_message(
+        context,
+        prompt_chat_id,
+        prompt_message_id,
+    )
+
+
+# =========================================================
 # GITHUB SESSION STORAGE
 # =========================================================
 
@@ -63,6 +95,8 @@ async def save_user(context, user_id):
             "package": user_data.get("package"),
             "timeframes": user_data.get("timeframes"),
             "images": user_data.get("images", []),
+            "prompt_chat_id": user_data.get("prompt_chat_id"),
+            "prompt_message_id": user_data.get("prompt_message_id"),
         }
 
         await asyncio.to_thread(
@@ -157,13 +191,17 @@ def analyze_keyboard():
     ])
 
 
-def restart_keyboard():
+def after_analysis_keyboard():
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
-                "🔄 Analisa Lagi",
-                callback_data="restart"
-            )
+                "🔁 Ganti Metode",
+                callback_data="change_method"
+            ),
+            InlineKeyboardButton(
+                "💱 Ganti Pair",
+                callback_data="change_pair"
+            ),
         ]
     ])
 
@@ -178,6 +216,7 @@ async def start(
 ):
     user_id = update.effective_user.id
 
+    await clear_prompt_message(context, context.user_data)
     context.user_data.clear()
 
     try:
@@ -217,7 +256,7 @@ async def buttons(
     data = query.data
 
     # -----------------------------------------------------
-    # SELECT ASSET
+    # SELECT / CHANGE ASSET (PAIR)
     # -----------------------------------------------------
 
     if data.startswith("asset_"):
@@ -226,6 +265,7 @@ async def buttons(
         if asset not in ("XAUUSD", "BTCUSD"):
             return
 
+        await clear_prompt_message(context, context.user_data)
         context.user_data.clear()
 
         context.user_data["asset"] = asset
@@ -243,8 +283,26 @@ async def buttons(
             query.message
         )
 
+    elif data == "change_pair":
+        await clear_prompt_message(context, context.user_data)
+        context.user_data.clear()
+
+        try:
+            await delete_user_session(
+                context.application,
+                user_id
+            )
+        except Exception:
+            logger.exception("Gagal membersihkan sesi saat ganti pair")
+
+        await query.message.reply_text(
+            "📊 AI CHART ANALYST\n\n"
+            "Pilih instrumen trading:",
+            reply_markup=asset_keyboard(),
+        )
+
     # -----------------------------------------------------
-    # SELECT TIMEFRAME PACKAGE
+    # SELECT / CHANGE TIMEFRAME PACKAGE (METODE)
     # -----------------------------------------------------
 
     elif data.startswith("pack_"):
@@ -259,11 +317,13 @@ async def buttons(
             )
             return
 
+        await clear_prompt_message(context, context.user_data)
+
         context.user_data["package"] = package
         context.user_data["timeframes"] = PACKAGES[package]
         context.user_data["images"] = []
 
-        await query.edit_message_text(
+        prompt_msg = await query.edit_message_text(
             f"📸 UPLOAD 3 SCREENSHOT MT5\n\n"
             f"Instrumen: {context.user_data['asset']}\n"
             f"Paket: {package}\n\n"
@@ -274,11 +334,51 @@ async def buttons(
             "Kirim satu foto setiap kali.",
         )
 
+        context.user_data["prompt_chat_id"] = prompt_msg.chat_id
+        context.user_data["prompt_message_id"] = prompt_msg.message_id
+
         await persist_user(
             context,
             user_id,
             query.message
         )
+
+    elif data == "change_method":
+        await clear_prompt_message(context, context.user_data)
+
+        last_asset = context.user_data.get("last_asset") or context.user_data.get("asset")
+
+        context.user_data.clear()
+
+        try:
+            await delete_user_session(
+                context.application,
+                user_id
+            )
+        except Exception:
+            logger.exception("Gagal membersihkan sesi saat ganti metode")
+
+        if last_asset in ("XAUUSD", "BTCUSD"):
+            context.user_data["asset"] = last_asset
+            context.user_data["images"] = []
+
+            await query.message.reply_text(
+                f"Instrumen: {last_asset}\n\n"
+                "Pilih paket timeframe:",
+                reply_markup=package_keyboard(),
+            )
+
+            await persist_user(
+                context,
+                user_id,
+                query.message
+            )
+        else:
+            await query.message.reply_text(
+                "📊 AI CHART ANALYST\n\n"
+                "Pilih instrumen trading:",
+                reply_markup=asset_keyboard(),
+            )
 
     # -----------------------------------------------------
     # START ANALYSIS
@@ -312,14 +412,12 @@ async def buttons(
             return
 
         user_data["analyzing"] = True
+        user_data["last_asset"] = asset
 
-        await query.edit_message_reply_markup(
-            reply_markup=None
-        )
+        await clear_prompt_message(context, user_data)
 
-        # Satu pesan proses yang nantinya diubah menjadi hasil.
-        status_message = await query.message.reply_text(
-            "⏳ AI Vision sedang membaca chart..."
+        processing_message = await query.message.reply_text(
+            "⌛️ sedang menganalisa...."
         )
 
         try:
@@ -354,90 +452,71 @@ async def buttons(
 
             result = result.strip()
 
-            # Telegram membatasi panjang pesan.
-            # Jika hasil melebihi batas, kirim bagian pertama
-            # melalui edit pesan dan sisanya sebagai pesan lanjutan.
-            if len(result) <= 4000:
-                await status_message.edit_text(
-                    result,
-                    reply_markup=restart_keyboard()
-                )
+            await safe_delete_message(
+                context,
+                processing_message.chat_id,
+                processing_message.message_id,
+            )
 
+            async def send_formatted(text, reply_markup=None):
+                try:
+                    return await query.message.reply_text(
+                        text,
+                        parse_mode=ParseMode.MARKDOWN,
+                        reply_markup=reply_markup,
+                    )
+                except Exception:
+                    plain_text = text.replace("*", "").replace("_", "")
+                    return await query.message.reply_text(
+                        plain_text,
+                        reply_markup=reply_markup,
+                    )
+
+            if len(result) <= 4000:
+                await send_formatted(
+                    result,
+                    reply_markup=after_analysis_keyboard()
+                )
             else:
                 chunks = [
                     result[i:i + 3900]
                     for i in range(0, len(result), 3900)
                 ]
 
-                await status_message.edit_text(
-                    chunks[0]
-                )
+                for chunk in chunks[:-1]:
+                    await send_formatted(chunk)
 
-                for chunk in chunks[1:-1]:
-                    await status_message.reply_text(chunk)
-
-                await status_message.reply_text(
+                await send_formatted(
                     chunks[-1],
-                    reply_markup=restart_keyboard()
+                    reply_markup=after_analysis_keyboard()
                 )
 
-            # Analisa berhasil: hapus sesi lama.
             await delete_user_session(
                 context.application,
                 user_id
             )
 
             context.user_data.clear()
+            context.user_data["last_asset"] = asset
 
         except Exception:
             logger.exception("Proses analisa gagal")
 
             context.user_data["analyzing"] = False
 
-            try:
-                await status_message.edit_text(
-                    "❌ ANALISA GAGAL\n\n"
-                    "Sesi dan screenshot tetap disimpan "
-                    "agar kamu bisa mencoba kembali.\n\n"
-                    "Periksa koneksi API Gateway atau konfigurasi model."
-                )
-            except Exception:
-                logger.exception(
-                    "Gagal memperbarui pesan status."
-                )
+            await safe_delete_message(
+                context,
+                processing_message.chat_id,
+                processing_message.message_id,
+            )
 
             await query.message.reply_text(
-                "Tekan tombol untuk mencoba kembali:",
+                "❌ ANALISA GAGAL\n\n"
+                "Sesi dan screenshot tetap disimpan "
+                "agar kamu bisa mencoba kembali.\n\n"
+                "Periksa koneksi API Gateway atau konfigurasi model.",
                 reply_markup=analyze_keyboard(),
             )
-
-    # -----------------------------------------------------
-    # RESTART
-    # -----------------------------------------------------
-
-    elif data == "restart":
-        context.user_data.clear()
-
-        try:
-            await delete_user_session(
-                context.application,
-                user_id
-            )
-
-        except Exception:
-            logger.exception("Gagal membersihkan sesi")
-
-            await query.message.reply_text(
-                "⚠️ Gagal membersihkan sesi lama. "
-                "Silakan coba kembali."
-            )
-            return
-
-        await query.edit_message_text(
-            "📊 AI CHART ANALYST\n\n"
-            "Pilih instrumen:",
-            reply_markup=asset_keyboard(),
-        )
 
 
 # =========================================================
@@ -468,10 +547,20 @@ async def receive_photo(
     timeframes = user_data["timeframes"]
 
     if len(images) >= 3:
-        await update.message.reply_text(
-            "Maksimal 3 screenshot.\n"
-            "Tekan tombol MULAI ANALISA."
+        await clear_prompt_message(context, user_data)
+
+        ready_msg = await update.message.reply_text(
+            "✅ SEMUA SCREENSHOT DITERIMA!\n\n"
+            f"Instrumen: {user_data['asset']}\n"
+            f"Paket: {user_data['package']}\n"
+            f"Timeframe: {' + '.join(timeframes)}\n\n"
+            "Tekan tombol di bawah untuk memulai analisa.",
+            reply_markup=analyze_keyboard(),
         )
+
+        user_data["prompt_chat_id"] = ready_msg.chat_id
+        user_data["prompt_message_id"] = ready_msg.message_id
+        await persist_user(context, user_id, update.message)
         return
 
     photo = update.message.photo[-1]
@@ -483,6 +572,26 @@ async def receive_photo(
         "file_id": photo.file_id,
         "timeframe": timeframe,
     })
+
+    await clear_prompt_message(context, user_data)
+
+    if len(images) < 3:
+        next_msg = await update.message.reply_text(
+            f"Kirim screenshot {timeframes[index + 1]} berikutnya."
+        )
+        user_data["prompt_chat_id"] = next_msg.chat_id
+        user_data["prompt_message_id"] = next_msg.message_id
+    else:
+        ready_msg = await update.message.reply_text(
+            "✅ SEMUA SCREENSHOT DITERIMA!\n\n"
+            f"Instrumen: {user_data['asset']}\n"
+            f"Paket: {user_data['package']}\n"
+            f"Timeframe: {' + '.join(timeframes)}\n\n"
+            "Tekan tombol di bawah untuk memulai analisa.",
+            reply_markup=analyze_keyboard(),
+        )
+        user_data["prompt_chat_id"] = ready_msg.chat_id
+        user_data["prompt_message_id"] = ready_msg.message_id
 
     saved = await persist_user(
         context,
@@ -498,23 +607,6 @@ async def receive_photo(
             "Silakan kirim ulang."
         )
         return
-
-    if len(images) < 3:
-        await update.message.reply_text(
-            f"✅ Screenshot {index + 1}/3 diterima.\n"
-            f"Timeframe: {timeframe}\n\n"
-            f"Kirim screenshot {timeframes[index + 1]} berikutnya."
-        )
-
-    else:
-        await update.message.reply_text(
-            "✅ SEMUA SCREENSHOT DITERIMA!\n\n"
-            f"Instrumen: {user_data['asset']}\n"
-            f"Paket: {user_data['package']}\n"
-            f"Timeframe: {' + '.join(timeframes)}\n\n"
-            "Tekan tombol di bawah untuk memulai analisa.",
-            reply_markup=analyze_keyboard(),
-        )
 
 
 # =========================================================
