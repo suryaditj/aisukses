@@ -15,6 +15,10 @@
       {
         "file_id": "AgACAgUAAxkBAAMXaw893oZvY2jR93gKH4jMllnor_sAArMXaxum8nhUIBlQ1RAol-sBAAMCAAN3AAM9BA",
         "timeframe": "M15"
+      },
+      {
+        "file_id": "AgACAgUAAxkBAAMYaw893inxASelPzfPmOkC9Mo-lYoAArQXaxum8nhU9Siy791EDcIBAAMCAAN3AAM9BA",
+        "timeframe": "H1"
       }
     ]
   }
