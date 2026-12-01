@@ -3,6 +3,7 @@ name: AI Trading Analyst Bot
 
 on:
   workflow_dispatch:
+
   schedule:
     - cron: "0 */6 * * *"
 
@@ -15,28 +16,82 @@ concurrency:
 
 jobs:
   run-bot:
+    name: Run Telegram AI Analyst
     runs-on: ubuntu-latest
+
     timeout-minutes: 350
 
     steps:
+      # ==========================================
+      # CHECKOUT REPOSITORY
+      # ==========================================
+
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # ==========================================
+      # SETUP PYTHON
+      # ==========================================
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      # ==========================================
+      # INSTALL DEPENDENCIES
+      # ==========================================
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      # ==========================================
+      # CHECK CONFIGURATION
+      # ==========================================
+
+      - name: Validate environment
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_API_URL: ${{ secrets.AI_API_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os
+          required = [
+              "TELEGRAM_BOT_TOKEN",
+              "AI_API_KEY",
+              "AI_API_URL",
+              "GITHUB_TOKEN",
+          ]
+
+          missing = [
+              key for key in required
+              if not os.environ.get(key)
+          ]
+
+          if missing:
+              raise SystemExit(
+                  "Missing configuration: " + ", ".join(missing)
+              )
+
+          print("Environment configuration: OK")
+          PY
+
+      # ==========================================
+      # START BOT
+      # ==========================================
+
       - name: Start Telegram Bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
           AI_API_URL: ${{ secrets.AI_API_URL }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AI_MODEL: claude-opus-5-5
+          GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python bot.py
