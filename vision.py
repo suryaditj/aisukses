@@ -17,7 +17,7 @@ API_KEY = os.getenv("AI_API_KEY", "").strip()
 
 BASE_URL = os.getenv(
     "AI_API_URL",
-    "https://garinc.my.id/v1"
+    "https://garinc.my.id"
 ).strip().rstrip("/")
 
 MODEL = os.getenv(
