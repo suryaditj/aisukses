@@ -15,9 +15,13 @@
       {
         "file_id": "AgACAgUAAxkBAANeaw-ntt7s8pUNE9x5dFzWcBro1BAAAjoUaxum8oBUSjKWHH-WajoBAAMCAAN3AAM9BA",
         "timeframe": "M15"
+      },
+      {
+        "file_id": "AgACAgUAAxkBAANfaw-ntvNFOnGQxATQBjhQMEil_WIAAjsUaxum8oBUAYoB3Q4VpLYBAAMCAAN3AAM9BA",
+        "timeframe": "H1"
       }
     ],
     "prompt_chat_id": 7565078792,
-    "prompt_message_id": 97
+    "prompt_message_id": 98
   }
 }
