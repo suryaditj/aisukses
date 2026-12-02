@@ -1,5 +1,5 @@
 
-name: Garinc Three Image Test
+name: Garinc Original Vision Prompt Test
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
 jobs:
   test-garinc:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
 
     steps:
       - name: Checkout repository
@@ -23,7 +23,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests pillow
 
-      - name: Test Garinc with three image blocks
+      - name: Test Garinc with original vision prompt
         env:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
           AI_API_URL: ${{ secrets.AI_API_URL }}
