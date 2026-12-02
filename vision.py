@@ -22,7 +22,7 @@ BASE_URL = os.getenv(
 
 MODEL = os.getenv(
     "AI_MODEL",
-    "claude-opus-5"
+    "claude-auto"
 ).strip()
 
 API_VERSION = "2023-06-01"
