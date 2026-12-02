@@ -26,7 +26,7 @@ MODEL = os.getenv(
     "claude-opus-5"
 ).strip()
 
-MAX_TOKENS = 1800
+MAX_TOKENS = 10
 REQUEST_TIMEOUT = 180
 MAX_IMAGE_SIZE = 2000
 IMAGE_QUALITY = 90
