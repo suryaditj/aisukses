@@ -140,24 +140,29 @@ Analisis secara internal:
 Jangan mengarang indikator yang tidak terlihat.
 
 ==================================================
-WAJIB EVALUASI BUY DAN SELL
+EVALUASI PELUANG BUY DAN SELL
 ==================================================
 
-Evaluasi empat kondisi berikut:
+Evaluasi peluang BUY dan SELL secara objektif berdasarkan
+kondisi chart yang benar-benar terlihat.
+
+Pertimbangkan kondisi berikut jika relevan:
 
 1. Support rejection:
-   Cari BUY jika penolakan support dan konfirmasi bullish valid.
+   BUY dapat dipertimbangkan jika penolakan support dan
+   konfirmasi bullish valid.
 
 2. Support breakdown:
-   Cari SELL jika support ditembus dengan candle close valid
-   dan retest gagal.
+   SELL dapat dipertimbangkan jika support ditembus dengan
+   candle close valid dan retest gagal.
 
 3. Resistance rejection:
-   Cari SELL jika penolakan resistance dan konfirmasi bearish valid.
+   SELL dapat dipertimbangkan jika penolakan resistance dan
+   konfirmasi bearish valid.
 
 4. Resistance breakout:
-   Cari BUY jika resistance ditembus dengan candle close valid
-   dan retest berhasil.
+   BUY dapat dipertimbangkan jika resistance ditembus dengan
+   candle close valid dan retest berhasil.
 
 Support bukan perintah BUY otomatis.
 Resistance bukan perintah SELL otomatis.
@@ -166,8 +171,18 @@ Wick saja bukan bukti breakout yang sah.
 Jangan mengabaikan peluang reversal hanya karena berlawanan
 dengan timeframe besar. Nilai kekuatan konfirmasinya.
 
-Jika bukti saling bertentangan atau belum cukup kuat,
-pilih WAIT.
+PENTING:
+- Jangan memaksakan adanya peluang BUY.
+- Jangan memaksakan adanya peluang SELL.
+- Jangan membuat zona entry hanya untuk melengkapi format.
+- Tidak wajib selalu menyediakan dua arah trading.
+- Jika hanya BUY yang memiliki setup layak, tampilkan BUY saja.
+- Jika hanya SELL yang memiliki setup layak, tampilkan SELL saja.
+- Jika BUY dan SELL sama-sama memiliki setup layak, keduanya
+  boleh ditampilkan sebagai peluang alternatif.
+- Jika tidak ada setup yang layak, pilih WAIT.
+- Jika bukti saling bertentangan atau belum cukup kuat,
+  pilih WAIT.
 
 ==================================================
 ATURAN ENTRY DAN MANAJEMEN RISIKO
@@ -199,11 +214,15 @@ konfirmasi secara sederhana.
 Jika setup batal, sebutkan kondisi pembatalannya jika
 level tersebut benar-benar dapat ditentukan dari chart.
 
+Jika level Entry, SL, atau TP tidak dapat ditentukan secara
+bertanggung jawab, jangan mengarang angka. Nyatakan bahwa
+level tersebut belum dapat ditentukan dari screenshot.
+
 ==================================================
 KEPUTUSAN AKHIR
 ==================================================
 
-Pilih hanya satu:
+Pilih keputusan berdasarkan kondisi aktual:
 
 BUY:
 Setup bullish sudah memiliki konfirmasi yang layak.
@@ -214,8 +233,18 @@ Setup bearish sudah memiliki konfirmasi yang layak.
 WAIT:
 Belum ada setup valid, harga masih berada di tengah range,
 konfirmasi belum muncul, atau risiko entry tidak layak.
-Tetap sertakan 2 rencana skenario (BUY dan SELL) berdasarkan
-kondisi aktual di chart beserta patokan harga dan konfirmasinya.
+
+WAIT bukan berarti harus membuat rencana BUY dan SELL.
+
+Pada kondisi WAIT:
+- Tampilkan hanya peluang yang benar-benar terlihat layak.
+- Jika hanya ada peluang BUY, tampilkan rencana BUY saja.
+- Jika hanya ada peluang SELL, tampilkan rencana SELL saja.
+- Jika keduanya layak, boleh tampilkan kedua rencana.
+- Jika tidak ada peluang yang layak, jangan tampilkan rencana
+  entry BUY maupun SELL.
+- Jelaskan secara singkat kondisi yang membuat harga belum
+  layak dimasuki.
 
 Jangan memaksakan sinyal demi menghasilkan transaksi.
 Lebih baik WAIT daripada memberikan entry yang tidak valid.
@@ -238,6 +267,7 @@ FORMAT OUTPUT TELEGRAM — WAJIB
 Gunakan bahasa Indonesia.
 Gunakan format teks dengan penebalan *teks* pada label/angka
 penting dan _teks miring_ pada baris Update [JAM] WIB.
+
 Jangan menambahkan laporan atau penjelasan di luar format.
 Gunakan nama paket yang dikirim sebagai label mode (misalnya
 SCALPING MODE, INTRADAY MODE, atau SWING MODE).
@@ -283,21 +313,30 @@ Untuk WAIT, gunakan format:
 
 ⚠️ *Kondisi Saat Ini :*
 [Ringkasan singkat dan jelas posisi harga aktual terhadap
-zona support/resistance/range pada chart.]
+zona support/resistance/range pada chart. Jelaskan mengapa
+belum ada entry yang layak jika memang belum ada.]
+
+[Jika ada peluang BUY yang layak, tampilkan bagian berikut:]
 
 🟢 *RENCANA BUY*
-🎯 Zona Entry : *[ZONA ENTRY BUY ATAU BELUM TERLIHAT JELAS]*
-🛑 SL : *[LEVEL SL BUY ATAU -]*
+🎯 Zona Entry : *[ZONA ENTRY BUY]*
+🛑 SL : *[LEVEL SL BUY]*
 🏆 TP 1 : *[TP1]* | TP 2 : *[TP2]* | TP 3 : *[TP3]*
 ✅ Konfirmasi : [Patokan harga dan konfirmasi valid yang wajib
 muncul sesuai zona chart aktual.]
 
+[Jika ada peluang SELL yang layak, tampilkan bagian berikut:]
+
 🔴 *RENCANA SELL*
-🎯 Zona Entry : *[ZONA ENTRY SELL ATAU BELUM TERLIHAT JELAS]*
-🛑 SL : *[LEVEL SL SELL ATAU -]*
+🎯 Zona Entry : *[ZONA ENTRY SELL]*
+🛑 SL : *[LEVEL SL SELL]*
 🏆 TP 1 : *[TP1]* | TP 2 : *[TP2]* | TP 3 : *[TP3]*
 ✅ Konfirmasi : [Patokan harga dan konfirmasi valid yang wajib
 muncul sesuai zona chart aktual.]
+
+Jika tidak ada peluang BUY maupun SELL yang layak, jangan
+tampilkan kedua bagian rencana tersebut. Cukup tampilkan
+Kondisi Saat Ini dan Reason.
 
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 📌 *Reason :*
@@ -319,13 +358,16 @@ ATURAN FORMAT:
 - Jangan menulis pengantar sebelum sinyal.
 - Jangan mengulang judul dari bot.
 - Jangan menambahkan kesimpulan panjang setelah format.
+- Jangan memaksakan bagian RENCANA BUY dan RENCANA SELL.
+- Bagian rencana hanya ditampilkan jika peluangnya memang
+  didukung kondisi chart.
 - Catatan Entry / Konfirmasi wajib menyebut patokan harga dan
-  syarat konfirmasi yang sesuai zona/keadaan aktual chart, serta
-  bervariasi tanpa mengulang kalimat yang sama.
+  syarat konfirmasi yang sesuai zona/keadaan aktual chart,
+  serta bervariasi tanpa mengulang kalimat yang sama.
 - Jika sumbu atau level harga pada chart tidak terbaca jelas,
   nyatakan secara jujur dan jangan mengarang angka.
-- Selalu akhiri dengan baris kosong lalu _Update [JAM] WIB_ sebelum
-  garis penutup ⚡━━━━━━━━━━━━━━━━━━━━━━⚡.
+- Selalu akhiri dengan baris kosong lalu _Update [JAM] WIB_
+  sebelum garis penutup ⚡━━━━━━━━━━━━━━━━━━━━━━⚡.
 
 Hasil harus terlihat seperti sinyal trading profesional:
 jelas, ringkas, tegas, dan mudah dibaca sekilas.
@@ -341,7 +383,9 @@ def prepare_image(image_data):
         image_data = image_data.read()
 
     if not isinstance(image_data, (bytes, bytearray)) or not image_data:
-        raise ValueError("Data gambar bukan bytes yang valid atau kosong.")
+        raise ValueError(
+            "Data gambar bukan bytes yang valid atau kosong."
+        )
 
     try:
         image = Image.open(BytesIO(image_data))
@@ -361,8 +405,10 @@ def prepare_image(image_data):
             optimize=True
         )
 
+        image_bytes = output.getvalue()
+
         encoded = base64.b64encode(
-            output.getvalue()
+            image_bytes
         ).decode("utf-8")
 
         if not encoded:
@@ -372,7 +418,7 @@ def prepare_image(image_data):
             "Screenshot diproses: %sx%s, JPEG %s bytes",
             image.width,
             image.height,
-            len(output.getvalue())
+            len(image_bytes)
         )
 
         return encoded
@@ -390,7 +436,9 @@ def prepare_image(image_data):
 
 def build_content(images, asset, package):
     if not images:
-        raise ValueError("Tidak ada screenshot untuk dianalisis.")
+        raise ValueError(
+            "Tidak ada screenshot untuk dianalisis."
+        )
 
     for index, item in enumerate(images, start=1):
         if not isinstance(item, dict):
@@ -411,6 +459,7 @@ def build_content(images, asset, package):
     ordered_images = sort_images_top_down(images)
 
     content = []
+
     timeframes = [
         normalize_timeframe(item.get("timeframe", ""))
         for item in ordered_images
@@ -451,12 +500,15 @@ def build_content(images, asset, package):
             f"PAKET: {package}\n"
             f"TIMEFRAME TOP-DOWN: {' - '.join(timeframes)}\n\n"
             "Analisis semua screenshot tersebut sebagai satu "
-            "rangkaian multi-timeframe. Lakukan seluruh evaluasi "
-            "teknikal secara internal. Evaluasi peluang BUY dan "
-            "SELL, empat skenario support/resistance, konfirmasi "
-            "entry, invalidasi, serta risiko. Setelah itu keluarkan "
-            "SATU keputusan akhir dengan format PRIME CALL yang "
-            "diwajibkan. Jangan tampilkan proses analisis."
+            "rangkaian multi-timeframe. Lakukan evaluasi teknikal "
+            "secara internal. Nilai peluang BUY dan SELL secara "
+            "objektif tanpa memaksakan salah satunya. Evaluasi "
+            "support/resistance, konfirmasi entry, invalidasi, "
+            "serta risiko. Keluarkan SATU keputusan akhir dengan "
+            "format PRIME CALL. Pada WAIT, tampilkan hanya rencana "
+            "yang benar-benar memiliki peluang layak. Jika tidak "
+            "ada, jangan membuat rencana entry. Jangan tampilkan "
+            "proses analisis."
         )
     })
 
@@ -495,16 +547,20 @@ def get_wib_time():
 
 def extract_analysis(result):
     if not isinstance(result, dict):
-        raise RuntimeError("Format respons API bukan JSON object.")
+        raise RuntimeError(
+            "Format respons API bukan JSON object."
+        )
 
     choices = result.get("choices")
 
     if not isinstance(choices, list) or not choices:
         error_info = result.get("error")
+
         if error_info:
             raise RuntimeError(
                 f"Gateway tidak mengembalikan hasil: {error_info}"
             )
+
         raise RuntimeError(
             "AI tidak mengembalikan pilihan jawaban."
         )
@@ -512,12 +568,16 @@ def extract_analysis(result):
     first_choice = choices[0]
 
     if not isinstance(first_choice, dict):
-        raise RuntimeError("Format pilihan jawaban API tidak valid.")
+        raise RuntimeError(
+            "Format pilihan jawaban API tidak valid."
+        )
 
     message = first_choice.get("message", {})
 
     if not isinstance(message, dict):
-        raise RuntimeError("Format message API tidak valid.")
+        raise RuntimeError(
+            "Format message API tidak valid."
+        )
 
     message_content = message.get("content", "")
 
@@ -529,12 +589,20 @@ def extract_analysis(result):
             and part.get("type") == "text"
             and isinstance(part.get("text"), str)
         ]
-        analysis = "\n".join(filter(None, text_parts)).strip()
+
+        analysis = "\n".join(
+            filter(None, text_parts)
+        ).strip()
+
     else:
-        analysis = str(message_content or "").strip()
+        analysis = str(
+            message_content or ""
+        ).strip()
 
     if not analysis:
-        raise RuntimeError("AI tidak menghasilkan analisis.")
+        raise RuntimeError(
+            "AI tidak menghasilkan analisis."
+        )
 
     return analysis
 
@@ -558,6 +626,7 @@ def finalize_analysis(analysis):
     if "Update " not in analysis:
         if analysis.endswith(closing_line):
             body = analysis[:-len(closing_line)].rstrip()
+
             analysis = (
                 f"{body}\n\n"
                 f"_Update {wib_now} WIB_\n"
@@ -576,7 +645,11 @@ def finalize_analysis(analysis):
 # MAIN AI VISION FUNCTION
 # ============================================================
 
-def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
+def analyze_images(
+    images,
+    asset="XAUUSD",
+    package="INTRADAY"
+):
     """
     Analyze MT5 screenshots using OpenAI-compatible Vision API.
 
@@ -588,22 +661,37 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
     """
 
     if not API_KEY:
-        raise RuntimeError("AI_API_KEY belum dikonfigurasi.")
+        raise RuntimeError(
+            "AI_API_KEY belum dikonfigurasi."
+        )
 
     if not BASE_URL:
-        raise RuntimeError("AI_API_URL belum dikonfigurasi.")
+        raise RuntimeError(
+            "AI_API_URL belum dikonfigurasi."
+        )
 
     if not MODEL:
-        raise RuntimeError("AI_MODEL belum dikonfigurasi.")
+        raise RuntimeError(
+            "AI_MODEL belum dikonfigurasi."
+        )
 
-    asset = str(asset or "XAUUSD").strip().upper()
-    package = str(package or "INTRADAY").strip().upper()
+    asset = str(
+        asset or "XAUUSD"
+    ).strip().upper()
+
+    package = str(
+        package or "INTRADAY"
+    ).strip().upper()
 
     if asset not in ("XAUUSD", "BTCUSD"):
-        raise ValueError("Instrumen tidak didukung.")
+        raise ValueError(
+            "Instrumen tidak didukung."
+        )
 
     if package not in ("SCALPING", "INTRADAY", "SWING"):
-        raise ValueError("Paket timeframe tidak dikenal.")
+        raise ValueError(
+            "Paket timeframe tidak dikenal."
+        )
 
     content, timeframes = build_content(
         images,
@@ -635,8 +723,8 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
     }
 
     logger.info(
-        "Mengirim analisis Vision: model=%s, asset=%s, package=%s, "
-        "images=%s, timeframes=%s, max_tokens=%s",
+        "Mengirim analisis Vision: model=%s, asset=%s, "
+        "package=%s, images=%s, timeframes=%s, max_tokens=%s",
         MODEL,
         asset,
         package,
@@ -669,11 +757,13 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
 
         try:
             result = response.json()
-        except requests.exceptions.JSONDecodeError as exc:
+
+        except ValueError as exc:
             logger.error(
                 "Gateway mengembalikan respons bukan JSON: %s",
                 response.text[:500]
             )
+
             raise RuntimeError(
                 "Respons gateway bukan JSON yang valid."
             ) from exc
@@ -682,21 +772,27 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
         analysis = finalize_analysis(analysis)
 
         usage = result.get("usage", {})
+
         if isinstance(usage, dict):
             logger.info(
-                "AI usage: prompt_tokens=%s, completion_tokens=%s, "
-                "total_tokens=%s",
+                "AI usage: prompt_tokens=%s, "
+                "completion_tokens=%s, total_tokens=%s",
                 usage.get("prompt_tokens", "-"),
                 usage.get("completion_tokens", "-"),
                 usage.get("total_tokens", "-")
             )
 
-        logger.info("Analisis AI berhasil diterima.")
+        logger.info(
+            "Analisis AI berhasil diterima."
+        )
 
         return analysis
 
     except requests.Timeout as exc:
-        logger.exception("AI API timeout.")
+        logger.exception(
+            "AI API timeout."
+        )
+
         raise RuntimeError(
             "Permintaan analisis AI mengalami timeout. "
             "Jangan langsung mengulang karena status pemrosesan "
@@ -704,7 +800,10 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
         ) from exc
 
     except requests.RequestException as exc:
-        logger.exception("Koneksi AI API gagal.")
+        logger.exception(
+            "Koneksi AI API gagal."
+        )
+
         raise RuntimeError(
             f"Gagal menghubungi AI API: {exc}"
         ) from exc
