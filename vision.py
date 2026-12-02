@@ -1,3 +1,4 @@
+
 import os
 import base64
 import logging
@@ -339,7 +340,7 @@ def prepare_image(image_data):
     if hasattr(image_data, "read"):
         image_data = image_data.read()
 
-    if not isinstance(image_data, bytes) or not image_data:
+    if not isinstance(image_data, (bytes, bytearray)) or not image_data:
         raise ValueError("Data gambar bukan bytes yang valid atau kosong.")
 
     try:
@@ -367,6 +368,13 @@ def prepare_image(image_data):
         if not encoded:
             raise ValueError("Hasil encode base64 kosong.")
 
+        logger.info(
+            "Screenshot diproses: %sx%s, JPEG %s bytes",
+            image.width,
+            image.height,
+            len(output.getvalue())
+        )
+
         return encoded
 
     except Exception as exc:
@@ -377,44 +385,43 @@ def prepare_image(image_data):
 
 
 # ============================================================
-# BUILD VISION CONTENT (OPENAI-COMPATIBLE)
+# BUILD VISION CONTENT
 # ============================================================
 
 def build_content(images, asset, package):
     if not images:
         raise ValueError("Tidak ada screenshot untuk dianalisis.")
 
-    ordered_images = sort_images_top_down(images)
-
-    content = []
-    image_count = 0
-
-    timeframes = [
-        normalize_timeframe(item.get("timeframe", ""))
-        for item in ordered_images
-    ]
-
-    if any(not tf for tf in timeframes):
-        raise ValueError("Ada label timeframe yang kosong.")
-
-    for index, item in enumerate(ordered_images, start=1):
+    for index, item in enumerate(images, start=1):
         if not isinstance(item, dict):
             raise ValueError(
                 f"Format gambar ke-{index} tidak valid."
             )
 
+        if not item.get("timeframe"):
+            raise ValueError(
+                f"Label timeframe gambar ke-{index} kosong."
+            )
+
+        if item.get("data") is None:
+            raise ValueError(
+                f"Data gambar ke-{index} kosong."
+            )
+
+    ordered_images = sort_images_top_down(images)
+
+    content = []
+    timeframes = [
+        normalize_timeframe(item.get("timeframe", ""))
+        for item in ordered_images
+    ]
+
+    for index, item in enumerate(ordered_images, start=1):
         timeframe = normalize_timeframe(
             item.get("timeframe", "")
         )
 
-        image_data = item.get("data")
-
-        if image_data is None:
-            raise ValueError(
-                f"Data gambar {timeframe} kosong."
-            )
-
-        encoded_image = prepare_image(image_data)
+        encoded_image = prepare_image(item["data"])
 
         content.append({
             "type": "text",
@@ -430,14 +437,12 @@ def build_content(images, asset, package):
                 "url": f"data:image/jpeg;base64,{encoded_image}"
             }
         })
-        image_count += 1
 
-    if image_count < len(ordered_images):
-        raise ValueError(
-            f"Jumlah gambar valid ({image_count}) kurang dari yang diharapkan ({len(ordered_images)})."
-        )
-
-    logger.info("Total gambar siap kirim ke AI: %s", image_count)
+    logger.info(
+        "Vision payload: %s gambar | timeframe: %s",
+        len(ordered_images),
+        " - ".join(timeframes)
+    )
 
     content.append({
         "type": "text",
@@ -485,6 +490,89 @@ def get_wib_time():
 
 
 # ============================================================
+# RESPONSE PARSER
+# ============================================================
+
+def extract_analysis(result):
+    if not isinstance(result, dict):
+        raise RuntimeError("Format respons API bukan JSON object.")
+
+    choices = result.get("choices")
+
+    if not isinstance(choices, list) or not choices:
+        error_info = result.get("error")
+        if error_info:
+            raise RuntimeError(
+                f"Gateway tidak mengembalikan hasil: {error_info}"
+            )
+        raise RuntimeError(
+            "AI tidak mengembalikan pilihan jawaban."
+        )
+
+    first_choice = choices[0]
+
+    if not isinstance(first_choice, dict):
+        raise RuntimeError("Format pilihan jawaban API tidak valid.")
+
+    message = first_choice.get("message", {})
+
+    if not isinstance(message, dict):
+        raise RuntimeError("Format message API tidak valid.")
+
+    message_content = message.get("content", "")
+
+    if isinstance(message_content, list):
+        text_parts = [
+            part.get("text", "").strip()
+            for part in message_content
+            if isinstance(part, dict)
+            and part.get("type") == "text"
+            and isinstance(part.get("text"), str)
+        ]
+        analysis = "\n".join(filter(None, text_parts)).strip()
+    else:
+        analysis = str(message_content or "").strip()
+
+    if not analysis:
+        raise RuntimeError("AI tidak menghasilkan analisis.")
+
+    return analysis
+
+
+# ============================================================
+# FORMAT FINAL OUTPUT
+# ============================================================
+
+def finalize_analysis(analysis):
+    analysis = (
+        analysis
+        .replace("```markdown", "")
+        .replace("```text", "")
+        .replace("```", "")
+        .strip()
+    )
+
+    wib_now = get_wib_time()
+    closing_line = "⚡━━━━━━━━━━━━━━━━━━━━━━⚡"
+
+    if "Update " not in analysis:
+        if analysis.endswith(closing_line):
+            body = analysis[:-len(closing_line)].rstrip()
+            analysis = (
+                f"{body}\n\n"
+                f"_Update {wib_now} WIB_\n"
+                f"{closing_line}"
+            )
+        else:
+            analysis = (
+                f"{analysis.rstrip()}\n\n"
+                f"_Update {wib_now} WIB_"
+            )
+
+    return analysis
+
+
+# ============================================================
 # MAIN AI VISION FUNCTION
 # ============================================================
 
@@ -500,17 +588,16 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
     """
 
     if not API_KEY:
-        raise RuntimeError(
-            "AI_API_KEY belum dikonfigurasi."
-        )
+        raise RuntimeError("AI_API_KEY belum dikonfigurasi.")
 
     if not BASE_URL:
-        raise RuntimeError(
-            "AI_API_URL belum dikonfigurasi."
-        )
+        raise RuntimeError("AI_API_URL belum dikonfigurasi.")
 
-    asset = str(asset or "XAUUSD").upper()
-    package = str(package or "INTRADAY").upper()
+    if not MODEL:
+        raise RuntimeError("AI_MODEL belum dikonfigurasi.")
+
+    asset = str(asset or "XAUUSD").strip().upper()
+    package = str(package or "INTRADAY").strip().upper()
 
     if asset not in ("XAUUSD", "BTCUSD"):
         raise ValueError("Instrumen tidak didukung.")
@@ -523,6 +610,8 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
         asset,
         package
     )
+
+    endpoint = get_api_endpoint()
 
     headers = {
         "Authorization": f"Bearer {API_KEY}",
@@ -545,80 +634,77 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
         ]
     }
 
+    logger.info(
+        "Mengirim analisis Vision: model=%s, asset=%s, package=%s, "
+        "images=%s, timeframes=%s, max_tokens=%s",
+        MODEL,
+        asset,
+        package,
+        len(timeframes),
+        " - ".join(timeframes),
+        MAX_TOKENS
+    )
+
     try:
         response = requests.post(
-            get_api_endpoint(),
+            endpoint,
             headers=headers,
             json=payload,
             timeout=REQUEST_TIMEOUT
         )
 
         if response.status_code != 200:
+            error_body = response.text[:1000]
+
             logger.error(
-                "AI API error %s: %s",
+                "AI API error HTTP %s: %s",
                 response.status_code,
-                response.text[:1500]
+                error_body
             )
 
             raise RuntimeError(
-                f"AI API gagal ({response.status_code}): "
-                f"{response.text[:500]}"
+                f"AI API gagal (HTTP {response.status_code}): "
+                f"{error_body}"
             )
 
-        result = response.json()
-
-        choices = result.get("choices", [])
-        if not choices:
+        try:
+            result = response.json()
+        except requests.exceptions.JSONDecodeError as exc:
+            logger.error(
+                "Gateway mengembalikan respons bukan JSON: %s",
+                response.text[:500]
+            )
             raise RuntimeError(
-                "AI tidak mengembalikan pilihan jawaban."
+                "Respons gateway bukan JSON yang valid."
+            ) from exc
+
+        analysis = extract_analysis(result)
+        analysis = finalize_analysis(analysis)
+
+        usage = result.get("usage", {})
+        if isinstance(usage, dict):
+            logger.info(
+                "AI usage: prompt_tokens=%s, completion_tokens=%s, "
+                "total_tokens=%s",
+                usage.get("prompt_tokens", "-"),
+                usage.get("completion_tokens", "-"),
+                usage.get("total_tokens", "-")
             )
 
-        message_content = choices[0].get("message", {}).get("content", "")
-
-        if isinstance(message_content, list):
-            text_parts = [
-                part.get("text", "").strip()
-                for part in message_content
-                if isinstance(part, dict) and part.get("type") == "text"
-            ]
-            analysis = "\n".join(filter(None, text_parts)).strip()
-        else:
-            analysis = str(message_content or "").strip()
-
-        if not analysis:
-            raise RuntimeError(
-                "AI tidak menghasilkan analisis."
-            )
-
-        analysis = analysis.replace("```markdown", "").replace("```text", "").replace("```", "")
-        analysis = analysis.strip()
-
-        wib_now = get_wib_time()
-        closing_line = "⚡━━━━━━━━━━━━━━━━━━━━━━⚡"
-
-        if "Update " not in analysis and "_Update " not in analysis:
-            if analysis.endswith(closing_line):
-                body = analysis[:-len(closing_line)].rstrip()
-                analysis = f"{body}\n\n_Update {wib_now} WIB_\n{closing_line}"
-            else:
-                analysis = f"{analysis.rstrip()}\n\n_Update {wib_now} WIB_"
+        logger.info("Analisis AI berhasil diterima.")
 
         return analysis
 
     except requests.Timeout as exc:
         logger.exception("AI API timeout.")
         raise RuntimeError(
-            "Permintaan analisis AI mengalami timeout."
+            "Permintaan analisis AI mengalami timeout. "
+            "Jangan langsung mengulang karena status pemrosesan "
+            "di gateway belum tentu diketahui."
         ) from exc
 
     except requests.RequestException as exc:
         logger.exception("Koneksi AI API gagal.")
         raise RuntimeError(
             f"Gagal menghubungi AI API: {exc}"
-        ) from exc
-
-    except ValueError as exc:
-        logger.exception("Respons AI tidak valid.")
-        raise RuntimeError(
-            f"Respons AI tidak dapat diproses: {exc}"
         ) from exc
