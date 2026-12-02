@@ -25,8 +25,6 @@ MODEL = os.getenv(
     "claude-sonnet-5.5"
 ).strip()
 
-API_VERSION = "2023-06-01"
-
 MAX_TOKENS = 1800
 REQUEST_TIMEOUT = 180
 MAX_IMAGE_SIZE = 2000
@@ -341,8 +339,8 @@ def prepare_image(image_data):
     if hasattr(image_data, "read"):
         image_data = image_data.read()
 
-    if not isinstance(image_data, bytes):
-        raise ValueError("Data gambar bukan bytes yang valid.")
+    if not isinstance(image_data, bytes) or not image_data:
+        raise ValueError("Data gambar bukan bytes yang valid atau kosong.")
 
     try:
         image = Image.open(BytesIO(image_data))
@@ -362,9 +360,14 @@ def prepare_image(image_data):
             optimize=True
         )
 
-        return base64.b64encode(
+        encoded = base64.b64encode(
             output.getvalue()
         ).decode("utf-8")
+
+        if not encoded:
+            raise ValueError("Hasil encode base64 kosong.")
+
+        return encoded
 
     except Exception as exc:
         logger.exception("Gagal memproses screenshot.")
@@ -374,7 +377,7 @@ def prepare_image(image_data):
 
 
 # ============================================================
-# BUILD VISION CONTENT
+# BUILD VISION CONTENT (OPENAI-COMPATIBLE)
 # ============================================================
 
 def build_content(images, asset, package):
@@ -384,6 +387,7 @@ def build_content(images, asset, package):
     ordered_images = sort_images_top_down(images)
 
     content = []
+    image_count = 0
 
     timeframes = [
         normalize_timeframe(item.get("timeframe", ""))
@@ -421,13 +425,19 @@ def build_content(images, asset, package):
         })
 
         content.append({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": "image/jpeg",
-                "data": encoded_image
+            "type": "image_url",
+            "image_url": {
+                "url": f"data:image/jpeg;base64,{encoded_image}"
             }
         })
+        image_count += 1
+
+    if image_count < len(ordered_images):
+        raise ValueError(
+            f"Jumlah gambar valid ({image_count}) kurang dari yang diharapkan ({len(ordered_images)})."
+        )
+
+    logger.info("Total gambar siap kirim ke AI: %s", image_count)
 
     content.append({
         "type": "text",
@@ -453,10 +463,15 @@ def build_content(images, asset, package):
 # ============================================================
 
 def get_api_endpoint():
-    if BASE_URL.endswith("/v1/messages"):
-        return BASE_URL
+    clean_url = BASE_URL.rstrip("/")
 
-    return f"{BASE_URL}/v1/messages"
+    if clean_url.endswith("/chat/completions"):
+        return clean_url
+
+    if clean_url.endswith("/v1"):
+        return f"{clean_url}/chat/completions"
+
+    return f"{clean_url}/v1/chat/completions"
 
 
 # ============================================================
@@ -475,7 +490,7 @@ def get_wib_time():
 
 def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
     """
-    Analyze MT5 screenshots using Claude Vision.
+    Analyze MT5 screenshots using OpenAI-compatible Vision API.
 
     Compatible with:
         analyze_images(images, asset, package)
@@ -510,17 +525,19 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
     )
 
     headers = {
-        "x-api-key": API_KEY,
-        "anthropic-version": API_VERSION,
-        "content-type": "application/json"
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
     }
 
     payload = {
         "model": MODEL,
         "max_tokens": MAX_TOKENS,
         "temperature": 0.2,
-        "system": SYSTEM_PROMPT,
         "messages": [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            },
             {
                 "role": "user",
                 "content": content
@@ -550,27 +567,32 @@ def analyze_images(images, asset="XAUUSD", package="INTRADAY"):
 
         result = response.json()
 
-        text_parts = []
+        choices = result.get("choices", [])
+        if not choices:
+            raise RuntimeError(
+                "AI tidak mengembalikan pilihan jawaban."
+            )
 
-        for block in result.get("content", []):
-            if block.get("type") == "text":
-                text = block.get("text", "").strip()
+        message_content = choices[0].get("message", {}).get("content", "")
 
-                if text:
-                    text_parts.append(text)
-
-        analysis = "\n".join(text_parts).strip()
+        if isinstance(message_content, list):
+            text_parts = [
+                part.get("text", "").strip()
+                for part in message_content
+                if isinstance(part, dict) and part.get("type") == "text"
+            ]
+            analysis = "\n".join(filter(None, text_parts)).strip()
+        else:
+            analysis = str(message_content or "").strip()
 
         if not analysis:
             raise RuntimeError(
                 "AI tidak menghasilkan analisis."
             )
 
-        # Bersihkan kemungkinan code fence dari jawaban model.
         analysis = analysis.replace("```markdown", "").replace("```text", "").replace("```", "")
         analysis = analysis.strip()
 
-        # Pastikan informasi waktu miring tampil rapi sebelum garis penutup.
         wib_now = get_wib_time()
         closing_line = "⚡━━━━━━━━━━━━━━━━━━━━━━⚡"
 
