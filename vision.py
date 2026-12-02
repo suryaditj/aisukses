@@ -17,7 +17,7 @@ API_KEY = os.getenv("AI_API_KEY", "").strip()
 
 BASE_URL = os.getenv(
     "AI_API_URL",
-    "https://gateway.olagon.com/anthropic"
+    "https://api.relayrouter.ai/v1/chat/completions"
 ).strip().rstrip("/")
 
 MODEL = os.getenv(
