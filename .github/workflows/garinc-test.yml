@@ -1,4 +1,5 @@
-name: Garinc Minimal Vision Test
+
+name: Garinc Three Image Test
 
 on:
   workflow_dispatch:
@@ -7,6 +8,7 @@ jobs:
   test-garinc:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,7 +23,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests pillow
 
-      - name: Test Garinc vision API
+      - name: Test Garinc with three image blocks
         env:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
           AI_API_URL: ${{ secrets.AI_API_URL }}
