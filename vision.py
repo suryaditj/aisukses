@@ -17,7 +17,7 @@ API_KEY = os.getenv("AI_API_KEY", "").strip()
 
 BASE_URL = os.getenv(
     "AI_API_URL",
-    "https://api.relayrouter.ai/v1/chat/completions"
+    "https://api.relayrouter.ai/v1"
 ).strip().rstrip("/")
 
 MODEL = os.getenv(
