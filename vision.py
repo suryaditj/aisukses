@@ -25,10 +25,10 @@ MODEL = os.getenv(
     "claude-opus-5"
 ).strip()
 
-MAX_TOKENS = 1800
+MAX_TOKENS = 2600
 REQUEST_TIMEOUT = 180
 MAX_IMAGE_SIZE = 2000
-IMAGE_QUALITY = 90
+IMAGE_QUALITY = 95
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
