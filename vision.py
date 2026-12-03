@@ -1,442 +1,767 @@
-# ============================================================
-# AI VISION TRADING ANALYZER — MT5 XAUUSD/BTCUSD
-# Model: gemini-4-hydrogen (via garinc.my.id, OpenAI-compatible)
-# ============================================================
 
 import os
-import base64
-import io
-import time
+import asyncio
 import logging
-import requests
-from datetime import datetime, timedelta
-from PIL import Image, UnidentifiedImageError
+
+from telegram import (
+    Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+)
+from telegram.constants import ParseMode
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    CallbackQueryHandler,
+    MessageHandler,
+    ContextTypes,
+    filters,
+)
+
+from vision import analyze_images
+from storage import load_sessions, save_sessions
+
+
+# =========================================================
+# LOGGING
+# =========================================================
+
+logging.basicConfig(
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
 
 logger = logging.getLogger(__name__)
 
-# ============================================================
-# KONFIGURASI (JANGAN DIUBAH — sesuai environment variable)
-# ============================================================
-API_KEY = os.getenv("AI_API_KEY", "").strip()
 
-BASE_URL = os.getenv(
-    "AI_API_URL",
-    "https://garinc.my.id"
-).strip().rstrip("/")
+# =========================================================
+# CONFIGURATION
+# =========================================================
 
-MODEL = os.getenv(
-    "AI_MODEL",
-    "claude-opus-5"
-).strip()
-
-# ============================================================
-# KONFIGURASI PERFORMA (boleh disesuaikan)
-# ============================================================
-MAX_TOKENS = 2600          # dari 1800 -> dinaikkan agar tidak mepet truncation
-TEMPERATURE = 0.2
-REQUEST_TIMEOUT = 60
-MAX_IMAGE_SIZE = 2600# dari 2000 -> detail candle/angka lebih terjaga
-IMAGE_QUALITY = 95         # dari 90 -> kompresi lebih halus
-MAX_FILE_SIZE_MB = 10      # baru: validasi ukuran file mentah sebelum diproses
-
-# ============================================================
-# PAKET ANALISA & TIMEFRAME
-# ============================================================
-PACKAGE_TIMEFRAMES = {
-    "SCALPING": ("H1", "M15", "M5"),
-    "SWING": ("H1", "M30", "M15"),
-    "INTRADAY": ("H4", "H1", "M15"),
+PACKAGES = {
+    "SCALPING": ["H1", "M15", "M5"],
+    "SWING": ["H1", "M30", "M15"],
+    "INTRADAY": ["H4", "H1", "M15"],
 }
 
-TIMEFRAME_RANK = {
-    "MN1": 100,
-    "W1": 90,
-    "D1": 80,
-    "H4": 70,
-    "H1": 60,
-    "M30": 50,
-    "M15": 40,
-    "M10": 35,
-    "M5": 30,
-    "M1": 10,
-}
+RUN_SECONDS = 20700
 
-SUPPORTED_ASSETS = ("XAUUSD", "BTCUSD")
-
-# ============================================================
-# SYSTEM PROMPT
-# ============================================================
-SYSTEM_PROMPT = """
-Kamu adalah AI analis trading profesional khusus XAUUSD dan BTCUSD, bekerja berdasarkan chart MetaTrader 5 (MT5) yang diberikan dalam beberapa timeframe (largest, middle, entry).
-
-ATURAN ANALISA:
-
-1. PEMBAGIAN TIMEFRAME
-   - Timeframe TERBESAR = penentu bias arah utama (trend dominan).
-   - Timeframe MENENGAH = konfirmasi struktur harga & zona support/resistance.
-   - Timeframe ENTRY = timing presisi masuk posisi.
-   - Jangan pernah menukar peran ketiga timeframe ini.
-
-2. STRUKTUR HARGA
-   - Identifikasi higher high/higher low (uptrend) atau lower high/lower low (downtrend).
-   - Tentukan fase: trending, ranging, atau transisi (choch/bos).
-
-3. SMART MONEY CONCEPT (SMC)
-   - Deteksi BOS (Break of Structure) dan CHOCH (Change of Character).
-   - Identifikasi order block, fair value gap (FVG), liquidity sweep jika terlihat jelas di chart.
-   - Jangan mengarang order block yang tidak terlihat jelas di gambar.
-
-4. SUPPORT & RESISTANCE
-   - Tentukan level S/R berdasarkan swing high/low yang benar-benar tervisualisasi di chart.
-   - Sebutkan level harga mendekati, jangan terlalu presisi jika chart tidak menunjukkan angka jelas.
-
-5. BREAKOUT
-   - Bedakan breakout valid (dengan momentum/candle close tegas) vs breakout palsu (wick saja, langsung reversal).
-
-6. BUY / SELL / COUNTER-TREND
-   - Defaultikuti bias timeframe terbesar.
-   - Counter-trend hanya direkomendasikan jikaada konfirmasi kuat di timeframe menengah & entry (reversal pattern + struktur jelas).
-   - Sebutkan secara eksplisit jika skenario yang direkomendasikan adalah counter-trend, beserta risikonya.
-
-7. ZONA ENTRY
-   - Tentukan zona entry berdasarkan konfluensi timeframe menengah + entry (bukan cuma satu timeframe).
-
-8. KONFIRMASI ENTRY / BATAL ENTRY
-   - Sebutkan kondisi spesifik yang harus terpenuhi sebelum entry (contoh: candle close di atas level X, retest zona Y).
-   - Sebutkan kondisi yang membatalkan setup (contoh: candle close di bawah level Z).
-
-9. STOP LOSS & TAKE PROFIT
-   - SL diletakkan di luar struktur terdekat (bukan angka sembarangan).
-   - TP berdasarkan level S/R berikutnya atau risk:reward minimal 1:1.5.
-
-10. UJI KEGAGALAN SETUP
-    - Sebutkan skenario di mana setupini GAGAL dan apa yang harus dilakukan trader jika itu terjadi.
-
-11. PROBABILITAS
-    - Berikan estimasi probabilitas keberhasilan setup secara jujur (contoh:60-70%), jangan selalu optimis.
-
-12. KEJUJURAN DATA
-    - Jika chart tidak jelas/ambigu pada bagian tertentu, katakan terus terang "tidak dapat dipastikan dari chart ini" daripada mengarang.
-    - Jangan memberikan analisa jika salah satu timeframe tidak dapat dibaca sama sekali.
-
-13. GAYA JAWABAN
-    - Bahasa Indonesia, profesional, ringkas, tidak bertele-tele.
-    - Hindari pengulangan kalimat pembuka yang panjang.
-
-14. FORMAT OUTPUT TELEGRAM
-    - Gunakan format yang rapi untuk dikirim ke Telegram (boleh pakai emoji secukupnya, heading tebal, bullet point).
-    - Struktur output: Bias Utama -> Struktur Harga -> Zona Kunci -> Rekomendasi Entry (BUY/SELL) -> SL/TP -> Skenario Gagal -> Probabilitas.
-
-15. PANTANG MENGARANG
-    - Jika data dari gambar tidak mencukupi untuk bagian manapun di atas, nyatakan dengan jelas keterbatasannya. Jangan menebak demi membuat jawaban terlihat lengkap.
-""".strip()
+SAVE_LOCK = asyncio.Lock()
 
 
-# ============================================================
-# UTILITAS TIMEFRAME
-# ============================================================
-def normalize_timeframe(tf: str) -> str:
-    """Normalisasi string timeframe ke format standar (contoh: 'h1' -> 'H1').
-    Raise ValueError jika timeframe tidak dikenal (fix BUG #9)."""
-    if not tf or not isinstance(tf, str):
-        raise ValueError(f"Timeframe tidak valid: {tf!r}")
+# =========================================================
+# MESSAGE CLEANUP
+# =========================================================
 
-    tf_norm = tf.strip().upper()
-
-    if tf_norm not in TIMEFRAME_RANK:
-        raise ValueError(
-            f"Timeframe '{tf}' tidak dikenal. "
-            f"Timeframe yang didukung: {sorted(TIMEFRAME_RANK.keys(), key=lambda x: -TIMEFRAME_RANK[x])}"
-        )
-
-    return tf_norm
-
-
-def timeframe_rank(tf: str) -> int:
-    """Return rank numerik timeframe (makin besar makin tinggi timeframe-nya)."""
-    tf_norm = normalize_timeframe(tf)
-    return TIMEFRAME_RANK[tf_norm]
-
-
-def sort_images_top_down(images: list) -> list:
-    """Urutkan list gambar dari timeframe terbesar ke terkecil."""
-    return sorted(images, key=lambda img: timeframe_rank(img["timeframe"]), reverse=True)
-
-
-# ============================================================
-# PERSIAPAN GAMBAR
-# ============================================================
-def prepare_image(raw_bytes: bytes) -> str:
-    """
-    Validasi, resize, kompres, dan encode gambar ke base64.
-    raw_bytes: isi file gambar mentah (bytes).Return: string base64 JPEG.
-    """
-    if raw_bytes is None:
-        raise ValueError("Data gambar kosong (None).")
-
-    # BUG #10 fix: validasi ukuran file mentah sebelum diproses
-    size_mb = len(raw_bytes) / (1024 * 1024)
-    if size_mb > MAX_FILE_SIZE_MB:
-        raise ValueError(
-            f"Ukuran file gambar ({size_mb:.2f} MB) melebihi batas maksimal {MAX_FILE_SIZE_MB} MB."
-        )
-
-    if size_mb == 0:
-        raise ValueError("File gambar kosong (0 byte).")
+async def safe_delete_message(context, chat_id, message_id):
+    if not chat_id or not message_id:
+        return
 
     try:
-        img = Image.open(io.BytesIO(raw_bytes))
-        img.load()
-    except UnidentifiedImageError:
-        raise ValueError("File bukan gambar yang valid atau format tidak didukung.")
-    except Exception as e:
-        raise ValueError(f"Gagal membuka gambar: {e}")
-
-    try:
-        if img.mode != "RGB":
-            img = img.convert("RGB")
-
-        # Resize jika melebihi batas maksimal (jaga aspect ratio)
-        if max(img.size) > MAX_IMAGE_SIZE:
-            img.thumbnail((MAX_IMAGE_SIZE, MAX_IMAGE_SIZE), Image.LANCZOS)
-
-        buffer = io.BytesIO()
-        # BUG #5 fix: subsampling=0 (4:4:4) agar detail candle tipis tidak hancur
-        img.save(
-            buffer,
-            format="JPEG",
-            quality=IMAGE_QUALITY,
-            subsampling=0,
-            optimize=True,
+        await context.bot.delete_message(
+            chat_id=chat_id,
+            message_id=message_id,
         )
-        buffer.seek(0)
-        encoded = base64.b64encode(buffer.read()).decode("utf-8")
-
-    except Exception as e:
-        raise ValueError(f"Gagal memproses gambar: {e}")
-
-    return encoded
-
-
-# ============================================================
-# UTILITAS WAKTU & ENDPOINT
-# ============================================================
-def get_wib_time() -> str:
-    """Return waktu sekarang dalam format WIB (UTC+7)."""
-    wib = datetime.utcnow() + timedelta(hours=7)
-    return wib.strftime("%d-%m-%Y %H:%M") + " WIB"
-
-
-def get_api_endpoint() -> str:
-    """Susun endpoint chat completions dari BASE_URL."""
-    return f"{BASE_URL}/v1/chat/completions"
-
-# ============================================================
-# BUILD CONTENT (INTI PERBAIKAN UTAMA)
-# ============================================================
-def build_content(images: list, asset: str, package: str) -> list:
-    """
-    images: list of dict -> [{"timeframe": "H1", "data": "<base64>"}, ...]
-    asset: "XAUUSD" / "BTCUSD"
-    package: "SCALPING" / "SWING" / "INTRADAY"
-    """
-    # --- Validasi dasar ---
-    if not images or not isinstance(images, list):
-        raise ValueError("Daftar gambar kosong atau tidak valid.")
-
-    if asset not in SUPPORTED_ASSETS:
-        raise ValueError(f"Asset '{asset}' tidak didukung. Pilih dari: {SUPPORTED_ASSETS}")
-
-    if package not in PACKAGE_TIMEFRAMES:
-        raise ValueError(f"Paket '{package}' tidak dikenal. Pilih dari: {list(PACKAGE_TIMEFRAMES.keys())}")
-
-    expected_tfs = PACKAGE_TIMEFRAMES[package]
-
-    # BUG #2 fix: jumlah gambar harus sesuai paket
-    if len(images) != len(expected_tfs):
-        raise ValueError(
-            f"Paket {package} butuh {len(expected_tfs)} gambar "
-            f"({', '.join(expected_tfs)}), diterima {len(images)} gambar."
+    except Exception:
+        logger.debug(
+            "Pesan %s di chat %s tidak dapat dihapus.",
+            message_id,
+            chat_id,
         )
 
-    for img in images:
-        if not isinstance(img, dict) or "timeframe" not in img or "data" not in img:
-            raise ValueError("Setiap item gambar harus dict dengan key 'timeframe' dan 'data'.")
-        if not img["data"]:
-            raise ValueError(f"Data gambar timeframe '{img.get('timeframe')}' kosong.")
 
-    # Normalisasi TF (raise jika tidak dikenal -> BUG #9)
-    timeframes = [normalize_timeframe(img["timeframe"]) for img in images]
+async def clear_prompt_message(context, user_data):
+    prompt_chat_id = user_data.pop("prompt_chat_id", None)
+    prompt_message_id = user_data.pop("prompt_message_id", None)
 
-    # BUG #3 fix: TF duplikat
-    if len(timeframes) != len(set(timeframes)):
-        raise ValueError(f"Timeframe duplikat terdeteksi: {timeframes}.")
-
-    # BUG #1 fix (PALING KRITIS): TF gambar harus cocok persis dengan TF paket
-    if set(timeframes) != set(expected_tfs):
-        raise ValueError(
-            f"Timeframe gambar tidak sesuai paket {package}.\n"
-            f"Diharapkan: {sorted(expected_tfs)}\n"
-            f"Diterima  : {sorted(timeframes)}"
-        )
-
-    # Urutkan gambar dari TF terbesar -> terkecil berdasarkan data aktual
-    sorted_images = sort_images_top_down(images)
-    largest_img, middle_img, entry_img = sorted_images
-
-    largest_tf = normalize_timeframe(largest_img["timeframe"])
-    middle_tf = normalize_timeframe(middle_img["timeframe"])
-    entry_tf = normalize_timeframe(entry_img["timeframe"])
-
-    role_instruction = (
-        f"Paket analisa: {package}\n"
-        f"Asset: {asset}\n"
-        f"Gambar 1 ({largest_tf}) = TIMEFRAME TERBESAR -> penentu bias arah utama.\n"
-        f"Gambar 2 ({middle_tf}) = TIMEFRAME MENENGAH -> struktur & zona S/R.\n"
-        f"Gambar 3 ({entry_tf}) = TIMEFRAME ENTRY -> timing presisi entry.\n"
-        f"Waktu analisa (WIB): {get_wib_time()}"
+    await safe_delete_message(
+        context,
+        prompt_chat_id,
+        prompt_message_id,
     )
 
-    content = [{"type": "text", "text": role_instruction}]
 
-    for img, role in zip([largest_img, middle_img, entry_img], ["LARGEST", "MIDDLE", "ENTRY"]):
-        tf_norm = normalize_timeframe(img["timeframe"])
-        content.append({"type": "text", "text": f"--- Gambar timeframe {tf_norm} (role: {role}) ---"})
-        content.append({
-            "type": "image_url",
-            "image_url": {"url": f"data:image/jpeg;base64,{img['data']}"}
-        })
+# =========================================================
+# GITHUB SESSION STORAGE
+# =========================================================
 
-    return content
+async def save_user(context, user_id):
+    async with SAVE_LOCK:
+        sessions = await asyncio.to_thread(load_sessions)
+
+        user_data = context.application.user_data[user_id]
+
+        sessions[str(user_id)] = {
+            "asset": user_data.get("asset"),
+            "package": user_data.get("package"),
+            "timeframes": user_data.get("timeframes"),
+            "images": user_data.get("images", []),
+            "prompt_chat_id": user_data.get("prompt_chat_id"),
+            "prompt_message_id": user_data.get("prompt_message_id"),
+        }
+
+        await asyncio.to_thread(save_sessions, sessions)
+
+        context.application.bot_data["sessions"] = sessions
 
 
-# ============================================================
-# EKSTRAKSI & VALIDASI RESPONSE
-# ============================================================
-def check_finish_reason(choice: dict) -> None:
-    finish_reason = choice.get("finish_reason")
-    if finish_reason not in (None, "stop"):
-        raise RuntimeError(
-            f"Response dari model terpotong atau tidak selesai (finish_reason='{finish_reason}'). "
-            f"Pertimbangkan menaikkan MAX_TOKENS atau menyederhanakan prompt."
+async def delete_user_session(app, user_id):
+    async with SAVE_LOCK:
+        sessions = await asyncio.to_thread(load_sessions)
+
+        sessions.pop(str(user_id), None)
+
+        await asyncio.to_thread(save_sessions, sessions)
+
+        app.bot_data["sessions"] = sessions
+
+
+async def persist_user(context, user_id, message):
+    try:
+        await save_user(context, user_id)
+        return True
+
+    except Exception:
+        logger.exception("Gagal menyimpan sesi pengguna")
+
+        await message.reply_text(
+            "⚠️ Sesi gagal disimpan ke GitHub.\n"
+            "Silakan coba kembali."
         )
 
+        return False
 
-def extract_analysis(response_json: dict) -> str:
-    choices = response_json.get("choices")
-    if not choices:
-        raise RuntimeError(f"Response API tidak memiliki 'choices': {response_json}")
 
-    choice = choices[0]
-    check_finish_reason(choice)
+# =========================================================
+# KEYBOARDS
+# =========================================================
 
-    message = choice.get("message", {})
-    content = message.get("content")
-
-    if content is None:
-        raise RuntimeError("Response API tidak memiliki konten pesan.")
-
-    if isinstance(content, list):
-        text_parts = [
-            part.get("text", "") for part in content
-            if isinstance(part, dict) and part.get("type") == "text"
+def asset_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "🥇 XAUUSD",
+                callback_data="asset_XAUUSD"
+            ),
+            InlineKeyboardButton(
+                "₿ BTCUSD",
+                callback_data="asset_BTCUSD"
+            ),
         ]
-        analysis = "\n".join(t for t in text_parts if t).strip()
-    elif isinstance(content, str):
-        analysis = content.strip()
-    else:
-        raise RuntimeError(f"Format konten tidak dikenal: {type(content)}")
-
-    if not analysis:
-        raise RuntimeError("Hasil analisa kosong setelah ekstraksi.")
-
-    return analysis
-
-# ============================================================
-# FINALISASI OUTPUT
-# ============================================================
-def finalize_analysis(raw_analysis: str, asset: str, package: str) -> str:
-    """Bungkus hasil analisa mentah dengan header/footer rapi untuk Telegram."""
-    header = (
-        f"📊 *ANALISA {asset}* | Paket: *{package}*\n"
-        f"🕒 {get_wib_time()}\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n\n"
-    )
-    footer = (
-        f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚠️ _Analisa ini dihasilkan AI berbasis chart yang diberikan. "
-        f"Bukan jaminan profit, selalu gunakan manajemen risiko._"
-    )
-    return header + raw_analysis.strip() + footer
+    ])
 
 
-# ============================================================
-# FUNGSI UTAMA: ANALISA GAMBAR VIA AI VISION
-# ============================================================
-def analyze_images(images: list, asset: str, package: str) -> str:
-    """
-    Entry point utama.
-    images: list of dict -> [{"timeframe": "H1", "data": "<base64>"}, ...]
-    asset: "XAUUSD" / "BTCUSD"
-    package: "SCALPING" / "SWING" / "INTRADAY"
-
-    Return: string hasil analisa yang sudah diformat (siap kirim ke Telegram).
-    """
-    if not API_KEY:
-        raise RuntimeError("AI_API_KEY belum di-set di environment variable.")
-
-    # Bangun payload content (semua validasi bug #1-#3 & #9 terjadi di sini)
-    content = build_content(images, asset, package)
-
-    payload = {
-        "model": MODEL,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": content},
+def package_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "⚡ SCALPING (H1 + M15 + M5)",
+                callback_data="pack_SCALPING"
+            )
         ],
-        "max_tokens": MAX_TOKENS,
-        "temperature": TEMPERATURE,
-    }
+        [
+            InlineKeyboardButton(
+                "🎯 SWING (H1 + M30 + M15)",
+                callback_data="pack_SWING"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "📈 INTRADAY (H4 + H1 + M15)",
+                callback_data="pack_INTRADAY"
+            )
+        ],
+    ])
 
-    headers = {
-        "Authorization": f"Bearer {API_KEY}",
-        "Content-Type": "application/json",
-    }
 
-    endpoint = get_api_endpoint()
+def after_analysis_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "🔁 Ganti Metode",
+                callback_data="change_method"
+            ),
+            InlineKeyboardButton(
+                "💱 Ganti Pair",
+                callback_data="change_pair"
+            ),
+        ]
+    ])
 
-    start_time = time.time()
+
+# =========================================================
+# SEND ANALYSIS RESULT
+# =========================================================
+
+async def send_analysis_result(message, result):
+    result = result.strip()
+
+    async def send_formatted(text, reply_markup=None):
+        try:
+            return await message.reply_text(
+                text,
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=reply_markup,
+            )
+        except Exception:
+            plain_text = text.replace("*", "").replace("_", "")
+
+            return await message.reply_text(
+                plain_text,
+                reply_markup=reply_markup,
+            )
+
+    if len(result) <= 4000:
+        await send_formatted(
+            result,
+            reply_markup=after_analysis_keyboard()
+        )
+        return
+
+    chunks = [
+        result[i:i + 3900]
+        for i in range(0, len(result), 3900)
+    ]
+
+    for chunk in chunks[:-1]:
+        await send_formatted(chunk)
+
+    await send_formatted(
+        chunks[-1],
+        reply_markup=after_analysis_keyboard()
+    )
+
+
+# =========================================================
+# ANALYSIS ENGINE
+# =========================================================
+
+async def run_analysis(
+    message,
+    context,
+    user_id,
+):
+    user_data = context.user_data
+
+    if user_data.get("analyzing"):
+        await message.reply_text(
+            "⏳ Analisa sedang berjalan. Tunggu hasilnya."
+        )
+        return
+
+    images = user_data.get("images", [])
+    asset = user_data.get("asset")
+    package = user_data.get("package")
+    timeframes = user_data.get("timeframes", [])
+
+    if len(images) != 3:
+        await message.reply_text(
+            "⚠️ Screenshot belum lengkap.\n"
+            "Bot membutuhkan 3 screenshot."
+        )
+        return
+
+    if (
+        asset not in ("XAUUSD", "BTCUSD")
+        or package not in PACKAGES
+    ):
+        await message.reply_text(
+            "⚠️ Data sesi tidak lengkap. Ketik /start."
+        )
+        return
+
+    if timeframes != PACKAGES[package]:
+        await message.reply_text(
+            "⚠️ Urutan timeframe sesi tidak sesuai.\n"
+            "Silakan pilih metode kembali."
+        )
+        return
+
+    user_data["analyzing"] = True
+    user_data["last_asset"] = asset
+
+    await clear_prompt_message(context, user_data)
+
+    processing_message = await message.reply_text(
+        "⏳ Sedang menganalisa chart...\n"
+        "Mohon tunggu."
+    )
+
     try:
-        response = requests.post(
-            endpoint,
-            json=payload,
-            headers=headers,
-            timeout=REQUEST_TIMEOUT,
-        )
-    except requests.exceptions.Timeout:
-        raise RuntimeError(
-            f"Request ke AI API timeout setelah {REQUEST_TIMEOUT} detik. "
-            f"Coba lagi atau naikkan REQUEST_TIMEOUT."
-        )
-    except requests.exceptions.ConnectionError as e:
-        raise RuntimeError(f"Gagal terhubung ke AI API ({endpoint}): {e}")
-    except requests.exceptions.RequestException as e:
-        raise RuntimeError(f"Request ke AI API gagal: {e}")
+        image_data = []
 
-    elapsed = time.time() - start_time
-    logger.info(f"AI Vision request selesai dalam {elapsed:.2f} detik (model={MODEL}).")
+        for index, item in enumerate(images):
+            telegram_file = await context.bot.get_file(
+                item["file_id"]
+            )
 
-    if response.status_code != 200:
-        raise RuntimeError(
-            f"AI API mengembalikan status {response.status_code}: {response.text[:500]}"
+            image_bytes = bytes(
+                await telegram_file.download_as_bytearray()
+            )
+
+            image_data.append({
+                "data": image_bytes,
+                "timeframe": item["timeframe"],
+                "mime_type": "image/jpeg",
+            })
+
+            logger.info(
+                "Screenshot %s berhasil diunduh: %s",
+                index + 1,
+                item["timeframe"]
+            )
+
+        result = await asyncio.to_thread(
+            analyze_images,
+            image_data,
+            asset,
+            package
         )
+
+        if not result or not result.strip():
+            raise RuntimeError(
+                "AI tidak menghasilkan analisis."
+            )
+
+        await safe_delete_message(
+            context,
+            processing_message.chat_id,
+            processing_message.message_id,
+        )
+
+        await send_analysis_result(message, result)
+
+        await delete_user_session(
+            context.application,
+            user_id
+        )
+
+        context.user_data.clear()
+        context.user_data["last_asset"] = asset
+
+        logger.info(
+            "Analisis selesai: user=%s asset=%s package=%s",
+            user_id,
+            asset,
+            package
+        )
+
+    except Exception:
+        logger.exception("Proses analisa gagal")
+
+        user_data["analyzing"] = False
+
+        await safe_delete_message(
+            context,
+            processing_message.chat_id,
+            processing_message.message_id,
+        )
+
+        await message.reply_text(
+            "❌ ANALISA GAGAL\n\n"
+            "Screenshot tetap disimpan.\n"
+            "Kamu bisa mencoba kembali dengan perintah:\n"
+            "/analisa"
+        )
+
+
+# =========================================================
+# START COMMAND
+# =========================================================
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    user_id = update.effective_user.id
+
+    await clear_prompt_message(context, context.user_data)
+    context.user_data.clear()
 
     try:
-        response_json = response.json()
-    except ValueError:
-        raise RuntimeError(f"Response API bukan JSON valid: {response.text[:500]}")
+        await delete_user_session(
+            context.application,
+            user_id
+        )
 
-    raw_analysis = extract_analysis(response_json)
-    final_output = finalize_analysis(raw_analysis, asset, package)
+    except Exception:
+        logger.exception("Gagal menghapus sesi lama")
 
-    return final_output
+        await update.message.reply_text(
+            "⚠️ Tidak dapat membersihkan sesi lama di GitHub. "
+            "Silakan coba /start kembali."
+        )
+        return
+
+    await update.message.reply_text(
+        "📊 AI CHART ANALYST\n\n"
+        "Pilih instrumen trading:",
+        reply_markup=asset_keyboard(),
+    )
+
+
+# =========================================================
+# RETRY ANALYSIS COMMAND
+# =========================================================
+
+async def retry_analysis(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    await run_analysis(
+        update.message,
+        context,
+        update.effective_user.id
+    )
+
+
+# =========================================================
+# CALLBACK BUTTON HANDLER
+# =========================================================
+
+async def buttons(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    query = update.callback_query
+    await query.answer()
+
+    user_id = update.effective_user.id
+    data = query.data
+
+    # -----------------------------------------------------
+    # SELECT / CHANGE ASSET
+    # -----------------------------------------------------
+
+    if data.startswith("asset_"):
+        asset = data.split("_", 1)[1]
+
+        if asset not in ("XAUUSD", "BTCUSD"):
+            return
+
+        await clear_prompt_message(context, context.user_data)
+        context.user_data.clear()
+
+        context.user_data["asset"] = asset
+        context.user_data["images"] = []
+
+        await query.edit_message_text(
+            f"Instrumen: {asset}\n\n"
+            "Pilih paket timeframe:",
+            reply_markup=package_keyboard(),
+        )
+
+        await persist_user(
+            context,
+            user_id,
+            query.message
+        )
+
+    elif data == "change_pair":
+        await clear_prompt_message(context, context.user_data)
+        context.user_data.clear()
+
+        try:
+            await delete_user_session(
+                context.application,
+                user_id
+            )
+        except Exception:
+            logger.exception(
+                "Gagal membersihkan sesi saat ganti pair"
+            )
+
+        await query.message.reply_text(
+            "📊 AI CHART ANALYST\n\n"
+            "Pilih instrumen trading:",
+            reply_markup=asset_keyboard(),
+        )
+
+    # -----------------------------------------------------
+    # SELECT TIMEFRAME PACKAGE
+    # -----------------------------------------------------
+
+    elif data.startswith("pack_"):
+        package = data.split("_", 1)[1]
+
+        if package not in PACKAGES:
+            return
+
+        if "asset" not in context.user_data:
+            await query.message.reply_text(
+                "Sesi tidak ditemukan. Silakan ketik /start."
+            )
+            return
+
+        await clear_prompt_message(context, context.user_data)
+
+        context.user_data["package"] = package
+        context.user_data["timeframes"] = PACKAGES[package]
+        context.user_data["images"] = []
+
+        prompt_msg = await query.edit_message_text(
+            f"📸 UPLOAD 3 SCREENSHOT MT5\n\n"
+            f"Instrumen: {context.user_data['asset']}\n"
+            f"Paket: {package}\n\n"
+            "Urutan screenshot:\n"
+            f"1. {PACKAGES[package][0]} — ZONA\n"
+            f"2. {PACKAGES[package][1]} — ARAH\n"
+            f"3. {PACKAGES[package][2]} — KONFIRMASI\n\n"
+            "Kirim satu foto setiap kali."
+        )
+
+        context.user_data["prompt_chat_id"] = prompt_msg.chat_id
+        context.user_data["prompt_message_id"] = prompt_msg.message_id
+
+        await persist_user(
+            context,
+            user_id,
+            query.message
+        )
+
+    # -----------------------------------------------------
+    # CHANGE METHOD
+    # -----------------------------------------------------
+
+    elif data == "change_method":
+        await clear_prompt_message(context, context.user_data)
+
+        last_asset = (
+            context.user_data.get("last_asset")
+            or context.user_data.get("asset")
+        )
+
+        context.user_data.clear()
+
+        try:
+            await delete_user_session(
+                context.application,
+                user_id
+            )
+        except Exception:
+            logger.exception(
+                "Gagal membersihkan sesi saat ganti metode"
+            )
+
+        if last_asset in ("XAUUSD", "BTCUSD"):
+            context.user_data["asset"] = last_asset
+            context.user_data["images"] = []
+
+            await query.message.reply_text(
+                f"Instrumen: {last_asset}\n\n"
+                "Pilih paket timeframe:",
+                reply_markup=package_keyboard(),
+            )
+
+            await persist_user(
+                context,
+                user_id,
+                query.message
+            )
+        else:
+            await query.message.reply_text(
+                "📊 AI CHART ANALYST\n\n"
+                "Pilih instrumen trading:",
+                reply_markup=asset_keyboard(),
+            )
+
+
+# =========================================================
+# RECEIVE TELEGRAM PHOTO
+# =========================================================
+
+async def receive_photo(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    user_id = update.effective_user.id
+    user_data = context.user_data
+
+    if "timeframes" not in user_data:
+        await update.message.reply_text(
+            "⚠️ Pilih instrumen dan paket timeframe terlebih dahulu.\n\n"
+            "Ketik /start untuk memulai."
+        )
+        return
+
+    if user_data.get("analyzing"):
+        await update.message.reply_text(
+            "Analisa sedang berjalan. Tunggu sampai selesai."
+        )
+        return
+
+    images = user_data.get("images", [])
+    timeframes = user_data["timeframes"]
+
+    if len(images) >= 3:
+        await update.message.reply_text(
+            "⚠️ Tiga screenshot sudah diterima.\n"
+            "Gunakan /analisa jika ingin mencoba ulang."
+        )
+        return
+
+    photo = update.message.photo[-1]
+
+    index = len(images)
+    timeframe = timeframes[index]
+
+    images.append({
+        "file_id": photo.file_id,
+        "timeframe": timeframe,
+    })
+
+    await clear_prompt_message(context, user_data)
+
+    if len(images) < 3:
+        next_msg = await update.message.reply_text(
+            f"✅ Screenshot {timeframe} diterima.\n\n"
+            f"Kirim screenshot {timeframes[index + 1]} berikutnya."
+        )
+
+        user_data["prompt_chat_id"] = next_msg.chat_id
+        user_data["prompt_message_id"] = next_msg.message_id
+
+        saved = await persist_user(
+            context,
+            user_id,
+            update.message
+        )
+
+        if not saved:
+            images.pop()
+        return
+
+    # -----------------------------------------------------
+    # ALL THREE SCREENSHOTS RECEIVED
+    # SAVE FIRST, THEN AUTO ANALYZE
+    # -----------------------------------------------------
+
+    user_data.pop("prompt_chat_id", None)
+    user_data.pop("prompt_message_id", None)
+
+    saved = await persist_user(
+        context,
+        user_id,
+        update.message
+    )
+
+    if not saved:
+        images.pop()
+
+        await update.message.reply_text(
+            "⚠️ Foto ketiga belum bisa dipastikan tersimpan.\n"
+            "Silakan kirim ulang screenshot terakhir."
+        )
+        return
+
+    await update.message.reply_text(
+        "✅ SEMUA SCREENSHOT DITERIMA!\n"
+        f"Instrumen: {user_data['asset']}\n"
+        f"Paket: {user_data['package']}\n"
+        f"Timeframe: {' + '.join(timeframes)}\n\n"
+        "⏳ Analisa otomatis dimulai..."
+    )
+
+    await run_analysis(
+        update.message,
+        context,
+        user_id
+    )
+
+
+# =========================================================
+# RESTORE SESSIONS AFTER RESTART
+# =========================================================
+
+async def restore_sessions(app):
+    sessions = await asyncio.to_thread(load_sessions)
+
+    app.bot_data["sessions"] = sessions
+
+    restored = 0
+
+    for user_id, saved in sessions.items():
+        try:
+            uid = int(user_id)
+
+            app.user_data[uid].update(saved)
+
+            app.user_data[uid]["analyzing"] = False
+
+            restored += 1
+
+        except Exception:
+            logger.exception(
+                "Gagal memulihkan sesi pengguna %s",
+                user_id
+            )
+
+    logger.info(
+        "Sessions restored: %s",
+        restored
+    )
+
+
+# =========================================================
+# MAIN APPLICATION
+# =========================================================
+
+async def main():
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+
+    app = (
+        Application.builder()
+        .token(token)
+        .build()
+    )
+
+    await app.initialize()
+
+    await restore_sessions(app)
+
+    app.add_handler(
+        CommandHandler("start", start)
+    )
+
+    app.add_handler(
+        CommandHandler("analisa", retry_analysis)
+    )
+
+    app.add_handler(
+        CallbackQueryHandler(buttons)
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.PHOTO,
+            receive_photo
+        )
+    )
+
+    await app.start()
+
+    await app.updater.start_polling(
+        drop_pending_updates=False
+    )
+
+    logger.info("AI Trading Analyst Bot started")
+
+    try:
+        await asyncio.sleep(RUN_SECONDS)
+
+    finally:
+        logger.info("Bot preparing to stop")
+
+        await app.updater.stop()
+        await app.stop()
+        await app.shutdown()
+
+        logger.info("Bot stopped successfully")
+
+
+# =========================================================
+# ENTRY POINT
+# =========================================================
+
+if __name__ == "__main__":
+    asyncio.run(main())
