@@ -23,7 +23,7 @@ BASE_URL = os.getenv(
 
 MODEL = os.getenv(
     "AI_MODEL",
-    "claude-opus-5"
+    "gemini-4-hydrogen"
 ).strip()
 
 MAX_TOKENS = 1800
