@@ -1,3 +1,4 @@
+
 import os
 import asyncio
 import logging
@@ -38,9 +39,9 @@ logger = logging.getLogger(__name__)
 # =========================================================
 
 PACKAGES = {
-    "SCALPING": ["M1", "M5", "M15"],
-    "INTRADAY": ["M5", "M15", "H1"],
-    "SWING": ["M15", "H1", "H4"],
+    "SCALPING": ["H1", "M15", "M5"],
+    "SWING": ["H1", "M30", "M15"],
+    "INTRADAY": ["H4", "H1", "M15"],
 }
 
 RUN_SECONDS = 20700
@@ -49,7 +50,7 @@ SAVE_LOCK = asyncio.Lock()
 
 
 # =========================================================
-# MESSAGE CLEANUP HELPER
+# MESSAGE CLEANUP
 # =========================================================
 
 async def safe_delete_message(context, chat_id, message_id):
@@ -63,7 +64,7 @@ async def safe_delete_message(context, chat_id, message_id):
         )
     except Exception:
         logger.debug(
-            "Pesan %s di chat %s tidak dapat dihapus (mungkin sudah terhapus).",
+            "Pesan %s di chat %s tidak dapat dihapus.",
             message_id,
             chat_id,
         )
@@ -99,10 +100,7 @@ async def save_user(context, user_id):
             "prompt_message_id": user_data.get("prompt_message_id"),
         }
 
-        await asyncio.to_thread(
-            save_sessions,
-            sessions
-        )
+        await asyncio.to_thread(save_sessions, sessions)
 
         context.application.bot_data["sessions"] = sessions
 
@@ -113,10 +111,7 @@ async def delete_user_session(app, user_id):
 
         sessions.pop(str(user_id), None)
 
-        await asyncio.to_thread(
-            save_sessions,
-            sessions
-        )
+        await asyncio.to_thread(save_sessions, sessions)
 
         app.bot_data["sessions"] = sessions
 
@@ -131,8 +126,7 @@ async def persist_user(context, user_id, message):
 
         await message.reply_text(
             "⚠️ Sesi gagal disimpan ke GitHub.\n"
-            "Data masih tersedia sementara selama bot berjalan. "
-            "Jangan tutup sesi sebelum penyimpanan berhasil."
+            "Silakan coba kembali."
         )
 
         return False
@@ -161,33 +155,22 @@ def package_keyboard():
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
-                "⚡ SCALPING (M1 + M5 + M15)",
+                "⚡ SCALPING (H1 + M15 + M5)",
                 callback_data="pack_SCALPING"
             )
         ],
         [
             InlineKeyboardButton(
-                "📈 INTRADAY (M5 + M15 + H1)",
-                callback_data="pack_INTRADAY"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "🎯 SWING (M15 + H1 + H4)",
+                "🎯 SWING (H1 + M30 + M15)",
                 callback_data="pack_SWING"
             )
         ],
-    ])
-
-
-def analyze_keyboard():
-    return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
-                "🧠 MULAI ANALISA",
-                callback_data="analyze"
+                "📈 INTRADAY (H4 + H1 + M15)",
+                callback_data="pack_INTRADAY"
             )
-        ]
+        ],
     ])
 
 
@@ -204,6 +187,182 @@ def after_analysis_keyboard():
             ),
         ]
     ])
+
+
+# =========================================================
+# SEND ANALYSIS RESULT
+# =========================================================
+
+async def send_analysis_result(message, result):
+    result = result.strip()
+
+    async def send_formatted(text, reply_markup=None):
+        try:
+            return await message.reply_text(
+                text,
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=reply_markup,
+            )
+        except Exception:
+            plain_text = text.replace("*", "").replace("_", "")
+
+            return await message.reply_text(
+                plain_text,
+                reply_markup=reply_markup,
+            )
+
+    if len(result) <= 4000:
+        await send_formatted(
+            result,
+            reply_markup=after_analysis_keyboard()
+        )
+        return
+
+    chunks = [
+        result[i:i + 3900]
+        for i in range(0, len(result), 3900)
+    ]
+
+    for chunk in chunks[:-1]:
+        await send_formatted(chunk)
+
+    await send_formatted(
+        chunks[-1],
+        reply_markup=after_analysis_keyboard()
+    )
+
+
+# =========================================================
+# ANALYSIS ENGINE
+# =========================================================
+
+async def run_analysis(
+    message,
+    context,
+    user_id,
+):
+    user_data = context.user_data
+
+    if user_data.get("analyzing"):
+        await message.reply_text(
+            "⏳ Analisa sedang berjalan. Tunggu hasilnya."
+        )
+        return
+
+    images = user_data.get("images", [])
+    asset = user_data.get("asset")
+    package = user_data.get("package")
+    timeframes = user_data.get("timeframes", [])
+
+    if len(images) != 3:
+        await message.reply_text(
+            "⚠️ Screenshot belum lengkap.\n"
+            "Bot membutuhkan 3 screenshot."
+        )
+        return
+
+    if (
+        asset not in ("XAUUSD", "BTCUSD")
+        or package not in PACKAGES
+    ):
+        await message.reply_text(
+            "⚠️ Data sesi tidak lengkap. Ketik /start."
+        )
+        return
+
+    if timeframes != PACKAGES[package]:
+        await message.reply_text(
+            "⚠️ Urutan timeframe sesi tidak sesuai.\n"
+            "Silakan pilih metode kembali."
+        )
+        return
+
+    user_data["analyzing"] = True
+    user_data["last_asset"] = asset
+
+    await clear_prompt_message(context, user_data)
+
+    processing_message = await message.reply_text(
+        "⏳ Sedang menganalisa chart...\n"
+        "Mohon tunggu."
+    )
+
+    try:
+        image_data = []
+
+        for index, item in enumerate(images):
+            telegram_file = await context.bot.get_file(
+                item["file_id"]
+            )
+
+            image_bytes = bytes(
+                await telegram_file.download_as_bytearray()
+            )
+
+            image_data.append({
+                "data": image_bytes,
+                "timeframe": item["timeframe"],
+                "mime_type": "image/jpeg",
+            })
+
+            logger.info(
+                "Screenshot %s berhasil diunduh: %s",
+                index + 1,
+                item["timeframe"]
+            )
+
+        result = await asyncio.to_thread(
+            analyze_images,
+            image_data,
+            asset,
+            package
+        )
+
+        if not result or not result.strip():
+            raise RuntimeError(
+                "AI tidak menghasilkan analisis."
+            )
+
+        await safe_delete_message(
+            context,
+            processing_message.chat_id,
+            processing_message.message_id,
+        )
+
+        await send_analysis_result(message, result)
+
+        await delete_user_session(
+            context.application,
+            user_id
+        )
+
+        context.user_data.clear()
+        context.user_data["last_asset"] = asset
+
+        logger.info(
+            "Analisis selesai: user=%s asset=%s package=%s",
+            user_id,
+            asset,
+            package
+        )
+
+    except Exception:
+        logger.exception("Proses analisa gagal")
+
+        user_data["analyzing"] = False
+
+        await safe_delete_message(
+            context,
+            processing_message.chat_id,
+            processing_message.message_id,
+        )
+
+        await message.reply_text(
+            "❌ ANALISA GAGAL\n\n"
+            "Screenshot tetap disimpan.\n"
+            "Kamu bisa mencoba kembali dengan perintah:\n"
+            "/analisa"
+        )
 
 
 # =========================================================
@@ -242,6 +401,21 @@ async def start(
 
 
 # =========================================================
+# RETRY ANALYSIS COMMAND
+# =========================================================
+
+async def retry_analysis(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    await run_analysis(
+        update.message,
+        context,
+        update.effective_user.id
+    )
+
+
+# =========================================================
 # CALLBACK BUTTON HANDLER
 # =========================================================
 
@@ -256,7 +430,7 @@ async def buttons(
     data = query.data
 
     # -----------------------------------------------------
-    # SELECT / CHANGE ASSET (PAIR)
+    # SELECT / CHANGE ASSET
     # -----------------------------------------------------
 
     if data.startswith("asset_"):
@@ -293,7 +467,9 @@ async def buttons(
                 user_id
             )
         except Exception:
-            logger.exception("Gagal membersihkan sesi saat ganti pair")
+            logger.exception(
+                "Gagal membersihkan sesi saat ganti pair"
+            )
 
         await query.message.reply_text(
             "📊 AI CHART ANALYST\n\n"
@@ -302,7 +478,7 @@ async def buttons(
         )
 
     # -----------------------------------------------------
-    # SELECT / CHANGE TIMEFRAME PACKAGE (METODE)
+    # SELECT TIMEFRAME PACKAGE
     # -----------------------------------------------------
 
     elif data.startswith("pack_"):
@@ -328,10 +504,10 @@ async def buttons(
             f"Instrumen: {context.user_data['asset']}\n"
             f"Paket: {package}\n\n"
             "Urutan screenshot:\n"
-            f"1. {PACKAGES[package][0]}\n"
-            f"2. {PACKAGES[package][1]}\n"
-            f"3. {PACKAGES[package][2]}\n\n"
-            "Kirim satu foto setiap kali.",
+            f"1. {PACKAGES[package][0]} — ZONA\n"
+            f"2. {PACKAGES[package][1]} — ARAH\n"
+            f"3. {PACKAGES[package][2]} — KONFIRMASI\n\n"
+            "Kirim satu foto setiap kali."
         )
 
         context.user_data["prompt_chat_id"] = prompt_msg.chat_id
@@ -343,10 +519,17 @@ async def buttons(
             query.message
         )
 
+    # -----------------------------------------------------
+    # CHANGE METHOD
+    # -----------------------------------------------------
+
     elif data == "change_method":
         await clear_prompt_message(context, context.user_data)
 
-        last_asset = context.user_data.get("last_asset") or context.user_data.get("asset")
+        last_asset = (
+            context.user_data.get("last_asset")
+            or context.user_data.get("asset")
+        )
 
         context.user_data.clear()
 
@@ -356,7 +539,9 @@ async def buttons(
                 user_id
             )
         except Exception:
-            logger.exception("Gagal membersihkan sesi saat ganti metode")
+            logger.exception(
+                "Gagal membersihkan sesi saat ganti metode"
+            )
 
         if last_asset in ("XAUUSD", "BTCUSD"):
             context.user_data["asset"] = last_asset
@@ -378,144 +563,6 @@ async def buttons(
                 "📊 AI CHART ANALYST\n\n"
                 "Pilih instrumen trading:",
                 reply_markup=asset_keyboard(),
-            )
-
-    # -----------------------------------------------------
-    # START ANALYSIS
-    # -----------------------------------------------------
-
-    elif data == "analyze":
-        user_data = context.user_data
-        images = user_data.get("images", [])
-
-        if len(images) != 3:
-            await query.message.reply_text(
-                "⚠️ Screenshot belum lengkap.\n"
-                "Kirim 3 screenshot terlebih dahulu."
-            )
-            return
-
-        if user_data.get("analyzing"):
-            await query.answer(
-                "Analisa sedang berjalan.",
-                show_alert=True
-            )
-            return
-
-        asset = user_data.get("asset")
-        package = user_data.get("package")
-
-        if asset not in ("XAUUSD", "BTCUSD") or package not in PACKAGES:
-            await query.message.reply_text(
-                "⚠️ Data sesi tidak lengkap. Ketik /start."
-            )
-            return
-
-        user_data["analyzing"] = True
-        user_data["last_asset"] = asset
-
-        await clear_prompt_message(context, user_data)
-
-        processing_message = await query.message.reply_text(
-            "⌛️ sedang menganalisa...."
-        )
-
-        try:
-            image_data = []
-
-            for item in images:
-                telegram_file = await context.bot.get_file(
-                    item["file_id"]
-                )
-
-                image_bytes = bytes(
-                    await telegram_file.download_as_bytearray()
-                )
-
-                image_data.append({
-                    "data": image_bytes,
-                    "timeframe": item["timeframe"],
-                    "mime_type": "image/jpeg",
-                })
-
-            result = await asyncio.to_thread(
-                analyze_images,
-                image_data,
-                asset,
-                package
-            )
-
-            if not result or not result.strip():
-                raise RuntimeError(
-                    "AI tidak menghasilkan hasil analisis."
-                )
-
-            result = result.strip()
-
-            await safe_delete_message(
-                context,
-                processing_message.chat_id,
-                processing_message.message_id,
-            )
-
-            async def send_formatted(text, reply_markup=None):
-                try:
-                    return await query.message.reply_text(
-                        text,
-                        parse_mode=ParseMode.MARKDOWN,
-                        reply_markup=reply_markup,
-                    )
-                except Exception:
-                    plain_text = text.replace("*", "").replace("_", "")
-                    return await query.message.reply_text(
-                        plain_text,
-                        reply_markup=reply_markup,
-                    )
-
-            if len(result) <= 4000:
-                await send_formatted(
-                    result,
-                    reply_markup=after_analysis_keyboard()
-                )
-            else:
-                chunks = [
-                    result[i:i + 3900]
-                    for i in range(0, len(result), 3900)
-                ]
-
-                for chunk in chunks[:-1]:
-                    await send_formatted(chunk)
-
-                await send_formatted(
-                    chunks[-1],
-                    reply_markup=after_analysis_keyboard()
-                )
-
-            await delete_user_session(
-                context.application,
-                user_id
-            )
-
-            context.user_data.clear()
-            context.user_data["last_asset"] = asset
-
-        except Exception:
-            logger.exception("Proses analisa gagal")
-
-            context.user_data["analyzing"] = False
-
-            await safe_delete_message(
-                context,
-                processing_message.chat_id,
-                processing_message.message_id,
-            )
-
-            await query.message.reply_text(
-                "❌ ANALISA GAGAL\n\n"
-                "Sesi dan screenshot tetap disimpan "
-                "agar kamu bisa mencoba kembali.\n\n"
-                "Periksa koneksi API Gateway atau konfigurasi model.",
-                reply_markup=analyze_keyboard(),
             )
 
 
@@ -547,20 +594,10 @@ async def receive_photo(
     timeframes = user_data["timeframes"]
 
     if len(images) >= 3:
-        await clear_prompt_message(context, user_data)
-
-        ready_msg = await update.message.reply_text(
-            "✅ SEMUA SCREENSHOT DITERIMA!\n\n"
-            f"Instrumen: {user_data['asset']}\n"
-            f"Paket: {user_data['package']}\n"
-            f"Timeframe: {' + '.join(timeframes)}\n\n"
-            "Tekan tombol di bawah untuk memulai analisa.",
-            reply_markup=analyze_keyboard(),
+        await update.message.reply_text(
+            "⚠️ Tiga screenshot sudah diterima.\n"
+            "Gunakan /analisa jika ingin mencoba ulang."
         )
-
-        user_data["prompt_chat_id"] = ready_msg.chat_id
-        user_data["prompt_message_id"] = ready_msg.message_id
-        await persist_user(context, user_id, update.message)
         return
 
     photo = update.message.photo[-1]
@@ -577,21 +614,30 @@ async def receive_photo(
 
     if len(images) < 3:
         next_msg = await update.message.reply_text(
+            f"✅ Screenshot {timeframe} diterima.\n\n"
             f"Kirim screenshot {timeframes[index + 1]} berikutnya."
         )
+
         user_data["prompt_chat_id"] = next_msg.chat_id
         user_data["prompt_message_id"] = next_msg.message_id
-    else:
-        ready_msg = await update.message.reply_text(
-            "✅ SEMUA SCREENSHOT DITERIMA!\n\n"
-            f"Instrumen: {user_data['asset']}\n"
-            f"Paket: {user_data['package']}\n"
-            f"Timeframe: {' + '.join(timeframes)}\n\n"
-            "Tekan tombol di bawah untuk memulai analisa.",
-            reply_markup=analyze_keyboard(),
+
+        saved = await persist_user(
+            context,
+            user_id,
+            update.message
         )
-        user_data["prompt_chat_id"] = ready_msg.chat_id
-        user_data["prompt_message_id"] = ready_msg.message_id
+
+        if not saved:
+            images.pop()
+        return
+
+    # -----------------------------------------------------
+    # ALL THREE SCREENSHOTS RECEIVED
+    # SAVE FIRST, THEN AUTO ANALYZE
+    # -----------------------------------------------------
+
+    user_data.pop("prompt_chat_id", None)
+    user_data.pop("prompt_message_id", None)
 
     saved = await persist_user(
         context,
@@ -603,10 +649,24 @@ async def receive_photo(
         images.pop()
 
         await update.message.reply_text(
-            "Foto belum bisa dipastikan tersimpan. "
-            "Silakan kirim ulang."
+            "⚠️ Foto ketiga belum bisa dipastikan tersimpan.\n"
+            "Silakan kirim ulang screenshot terakhir."
         )
         return
+
+    await update.message.reply_text(
+        "✅ SEMUA SCREENSHOT DITERIMA!\n"
+        f"Instrumen: {user_data['asset']}\n"
+        f"Paket: {user_data['package']}\n"
+        f"Timeframe: {' + '.join(timeframes)}\n\n"
+        "⏳ Analisa otomatis dimulai..."
+    )
+
+    await run_analysis(
+        update.message,
+        context,
+        user_id
+    )
 
 
 # =========================================================
@@ -614,9 +674,7 @@ async def receive_photo(
 # =========================================================
 
 async def restore_sessions(app):
-    sessions = await asyncio.to_thread(
-        load_sessions
-    )
+    sessions = await asyncio.to_thread(load_sessions)
 
     app.bot_data["sessions"] = sessions
 
@@ -628,7 +686,6 @@ async def restore_sessions(app):
 
             app.user_data[uid].update(saved)
 
-            # Status proses tidak dipulihkan sebagai sedang berjalan.
             app.user_data[uid]["analyzing"] = False
 
             restored += 1
@@ -664,6 +721,10 @@ async def main():
 
     app.add_handler(
         CommandHandler("start", start)
+    )
+
+    app.add_handler(
+        CommandHandler("analisa", retry_analysis)
     )
 
     app.add_handler(
