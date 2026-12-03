@@ -1,10 +1,14 @@
 {
   "7565078792": {
     "asset": "XAUUSD",
-    "package": null,
-    "timeframes": null,
+    "package": "INTRADAY",
+    "timeframes": [
+      "M5",
+      "M15",
+      "H1"
+    ],
     "images": [],
-    "prompt_chat_id": null,
-    "prompt_message_id": null
+    "prompt_chat_id": 7565078792,
+    "prompt_message_id": 65
   }
 }
