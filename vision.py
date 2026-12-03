@@ -1,4 +1,3 @@
-
 import os
 import base64
 import logging
@@ -23,7 +22,7 @@ BASE_URL = os.getenv(
 
 MODEL = os.getenv(
     "AI_MODEL",
-    "claude-opus-5.5"
+    "claude-opus-5"
 ).strip()
 
 MAX_TOKENS = 500
@@ -520,7 +519,14 @@ def build_content(images, asset, package):
 # ============================================================
 
 def get_api_endpoint():
-    clean_url = BASE_URL.rstrip("/")
+    clean_url = BASE_URL.strip().rstrip("/")
+
+    while "//" in clean_url.split("://", 1)[-1]:
+        prefix, rest = clean_url.split("://", 1)
+        clean_url = f"{prefix}://{rest.replace('//', '/')}"
+
+    if clean_url.endswith("/v1/chat/completions"):
+        return clean_url
 
     if clean_url.endswith("/chat/completions"):
         return clean_url
@@ -723,8 +729,9 @@ def analyze_images(
     }
 
     logger.info(
-        "Mengirim analisis Vision: model=%s, asset=%s, "
+        "Mengirim analisis Vision: endpoint=%s, model=%s, asset=%s, "
         "package=%s, images=%s, timeframes=%s, max_tokens=%s",
+        endpoint,
         MODEL,
         asset,
         package,
