@@ -7,8 +7,13 @@
       "M15",
       "H1"
     ],
-    "images": [],
+    "images": [
+      {
+        "file_id": "AgACAgUAAxkBAAMpaxD_7rqeEk7AFOGaCRfmKOAHPGUAAg0TaxuyjYhUi58N93-a_BgBAAMCAAN3AAM9BA",
+        "timeframe": "M5"
+      }
+    ],
     "prompt_chat_id": 7565078792,
-    "prompt_message_id": 40
+    "prompt_message_id": 44
   }
 }
